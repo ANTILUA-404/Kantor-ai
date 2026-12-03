@@ -121,6 +121,12 @@ railway up
 railway domain
 ```
 
+Atau jalankan helper-nya (membaca `.env`, melewati path Windows):
+
+```bash
+bash scripts/deploy-railway.sh
+```
+
 > Di Railway **jangan** set `LOCAL_PROJECT_PATH` — path Windows tidak ada di container.
 > Tambahkan volume di `/app/data` kalau ingin state & report bertahan setelah redeploy.
 
