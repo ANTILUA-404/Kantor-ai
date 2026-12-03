@@ -33,6 +33,19 @@ recovered/<nama-file>/
 Artifact ini ikut di-commit ke repo target bersama report-nya — satu commit
 per publish, bukan commit terpisah-pisah.
 
+## Cache & housekeeping
+
+Kantor jalan 24/7, jadi `data/` nggak boleh numbuh tanpa batas:
+
+- `server/maintenance.ts` memangkas state: 40 report, 150 worklog, 300 finding,
+  120 activity, 20 commit.
+- File artifact/report yang nggak lagi dirujuk (atau artifact > 7 hari) dihapus
+  **async, maksimal 24 file per run** — di Windows satu unlink bisa ~1 detik
+  (filter antivirus), jadi sweep penuh bakal ngeblok event loop.
+- Jalan otomatis saat boot (setelah listen) dan tiap 30 menit.
+- Manual: tombol **CLEAN NOW** di tab SYS, atau `POST /api/maintenance/clean`.
+- Statistik: `GET /api/cache` (disk, files, reports kept, pending deletes).
+
 ## Ketahanan (tidak bisa mati)
 
 - **Sumber repo tahan 404**: coba `GITHUB_BRANCH` → `default_branch` dari API →
@@ -46,6 +59,9 @@ per publish, bukan commit terpisah-pisah.
   dari file yang paling lama tidak disentuh — bukan mengulang 6 file pertama.
 - **Meja/kursi/monitor** di scene 3D sudah dibetulkan: monitor menghadap operator,
   keyboard di sisi operator, kursi di belakang — bukan kebalik lagi.
+- **Layout** sekarang heksagon genap: 6 meja di ring radius 6.6 mengelilingi holo
+  table, plus floor plate melingkar dan frame langit-langit supaya ruangannya
+  kebaca sebagai satu gedung, bukan furniture acak.
 
 ## Karyawan
 

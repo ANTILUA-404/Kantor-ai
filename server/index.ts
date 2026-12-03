@@ -8,6 +8,7 @@ import { probe } from './llm.ts'
 import { recentCommits } from './github.ts'
 import { resetSource, getSource } from './source.ts'
 import { getProviders, invalidateModels, listModels } from './providers.ts'
+import { cleanData, getCacheStats } from './maintenance.ts'
 
 loadState()
 
@@ -25,7 +26,16 @@ app.get('/api/health', (_req, res) => {
 })
 
 app.get('/api/state', (_req, res) => {
-  res.json(publicState())
+  res.json({ ...publicState(), cache: getCacheStats() })
+})
+
+app.get('/api/cache', (_req, res) => {
+  res.json(getCacheStats(true))
+})
+
+app.post('/api/maintenance/clean', async (_req, res) => {
+  const result = await cleanData()
+  res.json({ ok: true, ...result })
 })
 
 app.get('/api/reports/:id', (req, res) => {
@@ -176,4 +186,8 @@ app.listen(CONFIG.port, CONFIG.host, () => {
   console.log(`[kantor-ai] listening on http://${CONFIG.host}:${CONFIG.port}`)
   console.log(`[kantor-ai] target ${TARGET_REPO} · source ${getSource().label}`)
   console.log(`[kantor-ai] llm ${CONFIG.llm.model} · cycle ${CONFIG.cycleMs}ms · autorun ${CONFIG.autorun}`)
+  void cleanData()
+  setInterval(() => {
+    void cleanData()
+  }, 30 * 60 * 1000).unref()
 })

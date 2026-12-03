@@ -12,15 +12,15 @@ function Controls() {
 
   useEffect(() => {
     const c = new OrbitControls(camera, gl.domElement)
-    c.target.set(0, 2.05, 0)
+    c.target.set(0, 1.9, 0)
     c.enableDamping = true
     c.dampingFactor = 0.07
     c.rotateSpeed = 0.6
     c.zoomSpeed = 0.8
     c.panSpeed = 0.55
     c.screenSpacePanning = false
-    c.minDistance = 6
-    c.maxDistance = 26
+    c.minDistance = 7
+    c.maxDistance = 34
     c.minPolarAngle = 0.3
     c.maxPolarAngle = Math.PI / 2 - 0.02
     c.autoRotate = false
@@ -51,7 +51,7 @@ export function Office3D({
       key={resetKey}
       shadows
       dpr={[1, 1.8]}
-      camera={{ position: [0.4, 5.3, 15.4], fov: 48, near: 0.1, far: 140 }}
+      camera={{ position: [0.3, 7.2, 19], fov: 46, near: 0.1, far: 160 }}
       gl={{ antialias: true, powerPreference: 'high-performance' }}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping
@@ -66,7 +66,7 @@ export function Office3D({
       }
     >
       <color attach="background" args={['#04060b']} />
-      <fog attach="fog" args={['#04060b', 20, 52]} />
+      <fog attach="fog" args={['#04060b', 34, 90]} />
       <Controls />
       <Bunker crew={crew} unread={unread} onSelect={onSelect} />
       {crew.map((agent, index) => (

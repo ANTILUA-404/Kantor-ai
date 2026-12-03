@@ -581,10 +581,10 @@ export function BossDesk({ unread, onSelect }: { unread: number; onSelect: (id: 
   const plate = useMemo(() => nameplateTexture('ANTILUA', 'BOSS', '#f472b6'), [])
   const screen = useMemo(() => screenTexture(), [])
   const papers = Math.min(8, unread)
-  const rot = Math.atan2(8.2, 7.4)
+  const rot = Math.atan2(10.2, 7.2)
 
   return (
-    <group position={[-8.2, 0, -7.4]} rotation={[0, rot, 0]}>
+    <group position={[-10.2, 0, -7.2]} rotation={[0, rot, 0]}>
       <group
         onClick={(e) => {
           e.stopPropagation()
@@ -642,6 +642,21 @@ export function BossDesk({ unread, onSelect }: { unread: number; onSelect: (id: 
         </mesh>
         <Glow position={[0, 2.2, 0.4]} scale={[3.4, 2.2]} color="#f472b6" opacity={0.1} />
         <pointLight position={[0, 1.6, 0.6]} color="#f472b6" intensity={7} distance={6} decay={2} />
+
+        {/* glass office shell */}
+        <mesh position={[0, 1.7, -1.62]}>
+          <boxGeometry args={[4.7, 3.2, 0.05]} />
+          <meshStandardMaterial color="#9fe8ff" transparent opacity={0.12} roughness={0.05} metalness={0.2} />
+        </mesh>
+        <mesh position={[-2.33, 1.7, 0.2]}>
+          <boxGeometry args={[0.05, 3.2, 3.3]} />
+          <meshStandardMaterial color="#9fe8ff" transparent opacity={0.12} roughness={0.05} metalness={0.2} />
+        </mesh>
+        <mesh position={[0, 3.35, 0.2]}>
+          <boxGeometry args={[4.7, 0.08, 3.4]} />
+          <meshStandardMaterial color="#1b2230" metalness={0.6} roughness={0.4} />
+        </mesh>
+        <Neon position={[0, 3.28, 0.2]} size={[4.2, 0.02, 0.03]} color="#f472b6" opacity={0.5} />
       </group>
     </group>
   )

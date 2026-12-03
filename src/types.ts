@@ -151,7 +151,21 @@ export interface OfficeState {
   target: { owner: string; repo: string; branch: string; mode: string; path: string | null }
 }
 
+export interface CacheStats {
+  bytes: number
+  files: number
+  artifacts: number
+  reportFiles: number
+  reports: number
+  worklogs: number
+  findings: number
+  activity: number
+  lastCleanAt: number | null
+  lastFreedBytes: number
+}
+
 export interface PublicState extends OfficeState {
+  cache: CacheStats
   crew: AgentView[]
   uptimeMs: number
   config: {

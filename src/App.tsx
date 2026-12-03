@@ -63,6 +63,17 @@ export default function App() {
     }
   }
 
+  const cleanCache = async () => {
+    try {
+      const res = await api<{ removedFiles: number; freedBytes: number }>('/api/maintenance/clean', {})
+      notify(`cache cleaned · ${res.removedFiles} file · ${Math.round(res.freedBytes / 1024)}KB`)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'clean failed')
+    } finally {
+      refresh()
+    }
+  }
+
   const markRead = async (id?: string) => {
     try {
       await api('/api/worklogs/read', id ? { id } : {})
@@ -172,6 +183,7 @@ export default function App() {
           }}
           onSetModel={setModel}
           onMarkRead={markRead}
+          onClean={cleanCache}
           onRefreshCommits={async () => {
             try {
               await api('/api/commits/refresh', {})

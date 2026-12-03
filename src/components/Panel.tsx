@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { fmtDate, pct } from '../api'
+import { fmtBytes, fmtDate, pct } from '../api'
 import type { AgentView, PublicState, Report, Worklog } from '../types'
 import { ModelSelect } from './ModelSelect'
 
@@ -209,6 +209,7 @@ export function Panel({
   onRefreshCommits,
   onSetModel,
   onMarkRead,
+  onClean,
   busy,
 }: {
   state: PublicState
@@ -221,6 +222,7 @@ export function Panel({
   onRefreshCommits: () => void
   onSetModel: (agentId: string, provider: string, model: string) => void
   onMarkRead: (id?: string) => void
+  onClean: () => void
   busy: boolean
 }) {
   const [reportId, setReportId] = useState<string | null>(null)
@@ -515,6 +517,29 @@ export function Panel({
                 {state.llm.lastError && <div className="err-box">{state.llm.lastError}</div>}
                 <button className="btn btn-small" onClick={onProbe}>
                   TEST CORE LINK
+                </button>
+              </div>
+
+              <div className="sys-card">
+                <div className="ops-label">CACHE / DATA</div>
+                <div className="ops-row">
+                  <span>Disk</span>
+                  <strong>{fmtBytes(state.cache?.bytes || 0)}</strong>
+                </div>
+                <div className="ops-row">
+                  <span>Files</span>
+                  <strong>{state.cache?.files || 0}</strong>
+                </div>
+                <div className="ops-row">
+                  <span>Reports kept</span>
+                  <strong>{state.cache?.reports || 0}</strong>
+                </div>
+                <div className="ops-row">
+                  <span>Last clean</span>
+                  <strong>{state.cache?.lastCleanAt ? fmtDate(state.cache.lastCleanAt) : '—'}</strong>
+                </div>
+                <button className="btn btn-small" onClick={onClean}>
+                  CLEAN NOW
                 </button>
               </div>
 

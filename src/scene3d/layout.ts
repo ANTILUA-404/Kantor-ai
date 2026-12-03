@@ -28,13 +28,20 @@ function station(id: string, x: number, z: number): Station {
   }
 }
 
+const RING = 6.6
+function ringStation(id: string, deg: number): Station {
+  const a = (deg * Math.PI) / 180
+  return station(id, Math.cos(a) * RING, Math.sin(a) * RING)
+}
+
+/** Six desks on an even hexagon, every operator facing the holo table. */
 export const STATIONS: Station[] = [
-  station('kuro', -8.6, -3.4),
-  station('nyx', -4.1, 2.7),
-  station('zero', 4.1, 2.7),
-  station('vex', 8.6, -3.4),
-  station('echo', -10.4, 4.6),
-  station('ghost', 10.4, 5.2),
+  ringStation('vex', 0),
+  ringStation('echo', 60),
+  ringStation('ghost', 120),
+  ringStation('kuro', 180),
+  ringStation('nyx', 240),
+  ringStation('zero', 300),
 ]
 
 export const HOLO = { x: 0, z: -0.4 }
@@ -52,22 +59,18 @@ export const RACKS: Array<[number, number]> = [
 ]
 
 export const LAMPS: Array<[number, number]> = [
-  [-7.5, -6.6],
-  [7.5, -6.6],
-  [-8.6, -3.4],
-  [8.6, -3.4],
-  [-4.1, 2.7],
-  [4.1, 2.7],
-  [0, 7.4],
+  ...STATIONS.map((s) => [s.x, s.z] as [number, number]),
+  [0, -0.4],
+  [-10.2, -7.2],
 ]
 
 export const ROUTES: Record<string, Array<[number, number]>> = {
-  kuro: [[-10.8, 3.2], [-11.6, -0.8], [0, 0.4], [-8.6, -3.4]],
-  nyx: [[-2.0, -6.4], [5.6, -6.6], [1.4, 0.4], [-4.1, 2.7]],
-  zero: [[10.4, 4.2], [3.2, -5.6], [0.6, 0.6], [4.1, 2.7]],
-  vex: [[11.4, -0.4], [5.2, -7.2], [0, 0.4], [8.6, -3.4]],
-  echo: [[-11.8, 1.8], [-5.4, 6.6], [1.2, 0.6], [-10.4, 4.6]],
-  ghost: [[-4.6, 7.4], [6.2, 7.2], [1.2, 0.6], [10.4, 5.2]],
+  kuro: [[-11.6, 2.2], [-9.0, 5.6], [-3.0, 1.2], [-7.2, 0]],
+  nyx: [[-6.2, -7.4], [2.6, -7.6], [1.0, -2.8], [-3.6, -6.23]],
+  zero: [[6.2, -7.4], [10.8, -4.2], [2.2, -2.8], [3.6, -6.23]],
+  vex: [[10.8, 0.6], [6.4, 4.4], [1.6, 0.8], [7.2, 0]],
+  echo: [[4.4, 7.4], [-2.6, 7.6], [1.0, 2.8], [3.6, 6.23]],
+  ghost: [[-4.4, 7.4], [-9.6, 5.0], [-1.4, 2.2], [-3.6, 6.23]],
 }
 
 export const WALKABLE = {

@@ -118,6 +118,30 @@ function Shell() {
         <meshBasicMaterial map={labSign} toneMapped={false} />
       </mesh>
 
+      {/* operations floor plate: makes the seating ring read as one unit */}
+      <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[8.7, 64]} />
+        <meshStandardMaterial color="#0d1620" roughness={0.55} metalness={0.45} transparent opacity={0.9} />
+      </mesh>
+      <mesh position={[0, 0.016, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <ringGeometry args={[8.62, 8.78, 72]} />
+        <meshBasicMaterial color="#22d3ee" toneMapped={false} transparent opacity={0.55} side={THREE.DoubleSide} />
+      </mesh>
+
+      {/* ceiling frame — defines the room without covering the cutaway view */}
+      {[[0, 5.66, ROOM.minZ + 0.12, width, 0.22], [0, 5.66, ROOM.maxZ - 0.12, width, 0.22]].map(([x, y, z, w, d], i) => (
+        <mesh key={`beam-z-${i}`} position={[x as number, y as number, z as number]}>
+          <boxGeometry args={[w as number, 0.18, d as number]} />
+          <meshStandardMaterial color="#1b2431" metalness={0.6} roughness={0.45} />
+        </mesh>
+      ))}
+      {[[ROOM.minX + 0.12, 5.66, 0], [ROOM.maxX - 0.12, 5.66, 0]].map(([x, y, z], i) => (
+        <mesh key={`beam-x-${i}`} position={[x, y, z]}>
+          <boxGeometry args={[0.22, 0.18, depth - 0.4]} />
+          <meshStandardMaterial color="#1b2431" metalness={0.6} roughness={0.45} />
+        </mesh>
+      ))}
+
       {/* hazard strip along the back wall base */}
       <mesh position={[0, 0.22, ROOM.minZ + 0.02]}>
         <planeGeometry args={[width - 1.2, 0.3]} />
@@ -125,8 +149,8 @@ function Shell() {
       </mesh>
 
       {/* floor decal */}
-      <mesh position={[0, 0.014, 7.1]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[8.4, 4.2]} />
+      <mesh position={[0, 0.014, 8.8]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[7.2, 3.4]} />
         <meshBasicMaterial map={decal} transparent opacity={0.42} depthWrite={false} toneMapped={false} />
       </mesh>
 
@@ -183,8 +207,8 @@ export function Bunker({
         )
       })}
 
-      <Crate position={[-12.1, -7.4]} rotation={0.4} />
-      <Crate position={[-11.1, -8.2]} rotation={-0.2} scale={0.8} />
+      <Crate position={[-12.4, 2.4]} rotation={0.4} />
+      <Crate position={[-11.5, 3.3]} rotation={-0.2} scale={0.8} />
       <Crate position={[12.0, 6.6]} rotation={1.1} scale={0.9} />
       <VendingMachine position={[-12.0, 8.5]} rotation={2.19} />
       <WarningStrip position={[0, -6.9]} width={4.5} />
