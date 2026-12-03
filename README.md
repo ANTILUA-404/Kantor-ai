@@ -221,7 +221,13 @@ VM interpreter. Dari file ini analyzer dapat aturan perilaku baru:
 | `ui-overlay` | low | `ScreenGui` / `TextButton` |
 
 Dijalankan pada file itu: **100/100**, 7 findings. Peta API-nya di
-`reference/dump.api.json` (38 fungsi, 7 class GUI). Detail + batasan:
+`reference/dump.api.json` (38 fungsi, 7 class GUI).
+
+`reference/oxygen.env.luau` adalah env/API dumper berbasis Lune. Dari surface-nya
+(116 global, 48 executor function) ketemu **69 nama yang belum ada di envlog
+ANTILUA**; 24 di antaranya sudah ditambahkan sebagai stub additive
+(`firesignal`, `decompile`, `getscriptbytecode`, `base64`, `cache`, …) dan
+di-parse-check dengan `luau-compile`. Detail + sisa gap:
 [`reference/README.md`](reference/README.md).
 
 ## Keamanan

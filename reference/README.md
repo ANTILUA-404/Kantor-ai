@@ -53,3 +53,41 @@ npm run refmap reference/dump.readable.luau reference/dump.api.json
 
 The original obfuscated sample is **not** in the corpus, so no 1:1 diff against
 the pre-obfuscation source is possible. Everything above is static observation.
+
+---
+
+## `oxygen.env.luau`
+
+- Size: 499,152 bytes · 15,367 lines
+- Origin: Lune-based Roblox environment/API dumper (Oxygen). It reads
+  `core/io/apidump.json`, builds classes/enums/datatypes, and exposes executor
+  globals (`getgenv`, `hookfunction`, `getrawmetatable`, file I/O, `request`,
+  `decompile`, `saveinstance`, …).
+
+### Extracted surface (`oxygen.api.json`)
+
+| Bucket | Count |
+| --- | ---: |
+| `_G` globals (incl. datatypes) | 116 |
+| executor globals (`senv.*`) | 43 |
+| executor functions | 48 |
+
+### Gap vs ANTILUA `envlog.luau`
+
+`envlog.gap.json` records the diff. 69 names were absent; **24 were added as
+additive stubs** in `ANTILUA_V2/envlog.luau`:
+
+```
+firesignal replicatesignal delfolder dofile loadfile getscriptbytecode
+getscripthash decompile saveinstance getfpscap setfpscap getconstants
+setconstant isscriptable setscriptable getscriptcallstack base64 cache
+rconsoleprint rconsolewarn rconsoleerr rconsoleclear rconsolename rconsoleinput
+```
+
+Remaining gaps: `WebSocket` (needs a real event object), `lfs`/`lune`
+(Lune-specific, irrelevant to Roblox). 31 datatypes are provided by the harness
+datatype layer, not `E.*`, so they are not runtime gaps.
+
+**Verification:** `bin/luau-compile --only-parse envlog.luau` → OK;
+`git diff` = +39 lines, additive only. Runtime behaviour was **not** exercised
+(no harness run in this session), so treat it as parse-verified, not behaviour-verified.
