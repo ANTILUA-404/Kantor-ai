@@ -18,7 +18,7 @@ export interface Worklog {
   id: string
   agentId: string
   at: number
-  kind: 'scan' | 'brief' | 'publish' | 'research'
+  kind: 'scan' | 'brief' | 'publish' | 'research' | 'engine'
   title: string
   summary: string
   files: string[]
@@ -136,6 +136,17 @@ export interface OfficeState {
     trials: Array<{ strategy: string; extra: number; filesImproved: number; verdict: string }>
     model: unknown
     notes: string[]
+    proposal: null | {
+      id: string
+      at: number
+      status: 'verified' | 'rejected' | 'published'
+      branch: string
+      title: string
+      reason?: string
+      prUrl?: string
+      prNumber?: number
+      metrics: { samples: number; literals: number; identifiers: number; tests: number; ms: number }
+    }
   }
   commits: CommitInfo[]
   activity: ActivityItem[]

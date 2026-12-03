@@ -33,6 +33,27 @@ recovered/<nama-file>/
 Artifact ini ikut di-commit ke repo target bersama report-nya — satu commit
 per publish, bukan commit terpisah-pisah.
 
+## Engine upgrade otomatis (loop ECHO → GHOST)
+
+Sebelumnya GHOST hanya mengirim **laporan** ke repo target — kode engine tidak
+pernah disentuh. Sekarang ada loop tertutup:
+
+1. **ECHO** menyusun patch Python dari decoder yang sudah terbukti di korpus:
+   `antilua/autolearn/` (fragment assembly, CLI, bench, unit test).
+2. Patch itu **diverifikasi dulu di sandbox**: `python -m unittest` + benchmark
+   korpus. Gate: test lulus, ≥8 sample, ≥8 identifier. Kalau gagal, statusnya
+   `rejected` dan tidak pernah dikirim.
+3. **GHOST** membuka **pull request** ke `ANTILUA-404/ANTILUA-DEOBFUSCATOR`
+   (branch `anticompany/engine-<stamp>`), bukan push langsung ke `main`.
+   Body PR memuat angka verifikasi; tidak ada file lama yang diubah.
+
+Hasil verifikasi nyata: 29 sample · 2.281 literal · **20 identifier** · 5 unit
+test lulus · 3.0 detik → PR #1 (6 file, +313 baris, 0 hapus).
+
+Kalau nanti ECHO mengadopsi strategi baru, signature berubah dan proposal
+berikutnya otomatis dibuat. Merge tetap keputusan lo — kantor tidak pernah
+menulis langsung ke `main` repo engine.
+
 ## Semua agent jalan paralel
 
 Tiap karyawan punya jadwalnya sendiri (`AGENT_CONCURRENCY`, default 6). Dulu satu

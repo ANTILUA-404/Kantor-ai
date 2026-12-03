@@ -28,7 +28,7 @@ export interface Worklog {
   id: string
   agentId: string
   at: number
-  kind: 'scan' | 'brief' | 'publish' | 'research'
+  kind: 'scan' | 'brief' | 'publish' | 'research' | 'engine'
   title: string
   summary: string
   files: string[]
@@ -132,12 +132,36 @@ export interface Coverage {
   source: 'local' | 'github' | 'none'
 }
 
+export interface EngineMetrics {
+  samples: number
+  literals: number
+  identifiers: number
+  tests: number
+  ms: number
+}
+
+export interface EngineProposal {
+  id: string
+  at: number
+  signature: string
+  status: 'verified' | 'rejected' | 'published'
+  branch: string
+  title: string
+  body: string
+  metrics: EngineMetrics
+  reason?: string
+  attempts?: number
+  prUrl?: string
+  prNumber?: number
+}
+
 export interface ResearchState {
   enabled: string[]
   corpus: string
   lastBenchmark: import('./research.ts').Benchmark | null
   lastClassifier: import('./research.ts').ClassifierResult | null
   lastRecovery: import('./recovery.ts').RecoveryScore | null
+  proposal: EngineProposal | null
   trials: import('./research.ts').StrategyTrial[]
   model: import('./research.ts').ResearchModel | null
   notes: string[]

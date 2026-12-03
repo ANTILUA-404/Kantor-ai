@@ -11,10 +11,12 @@ import {
   resolveCorpus,
   flagsForEnabled,
   trialStrategies,
+  type Sample,
   type StrategyTrial,
 } from './research.ts'
 import { chat } from './llm.ts'
-import { fileExists, listDir, publishFiles, type RepoFile } from './github.ts'
+import { fileExists, listDir, openPullRequest, publishFiles, type RepoFile } from './github.ts'
+import { buildProposal, engineFiles, verifyProposal } from './engine.ts'
 import { getSource } from './source.ts'
 import { addWorklog, getState, log, nextId, persist, publicState, updateAgent } from './store.ts'
 import type { AgentDef, Finding, Report, ScanResult } from './types.ts'
@@ -751,6 +753,7 @@ ${state.research.enabled.length ? state.research.enabled.map((s) => `- ${s}`).jo
     lastBenchmark: baseline,
     lastClassifier: classifier,
     lastRecovery: baseline.recovery,
+    proposal: state.research.proposal,
     trials,
     model: trained,
     notes: [
@@ -758,6 +761,8 @@ ${state.research.enabled.length ? state.research.enabled.map((s) => `- ${s}`).jo
       ...state.research.notes,
     ].slice(0, 8),
   }
+
+  await maybeProposeEngine(def, samples, state)
 
   addWorklog({
     agentId: def.id,
@@ -788,6 +793,125 @@ ${state.research.enabled.length ? state.research.enabled.map((s) => `- ${s}`).jo
     level: 'good',
     text: `lab: ${baseline.totalStrings} strings · classifier ${classifier.accuracy}%${adopted ? ` · adopted ${adopted.strategy}` : ''}`,
   })
+}
+
+/* ---------------------------------------------------------- engine proposal */
+
+let lastProposalAt = 0
+
+/**
+ * ECHO turns a proven decoder set into a patch for the target engine repo, but
+ * only after the generated package passes its own unit tests and a corpus
+ * benchmark in a throwaway sandbox. A failed gate is recorded, not shipped.
+ */
+async function maybeProposeEngine(
+  def: AgentDef,
+  samples: Sample[],
+  state: ReturnType<typeof getState>,
+): Promise<void> {
+  const enabled = state.research.enabled
+  const signature = enabled.slice().sort().join('|') || 'baseline'
+  const current = state.research.proposal
+
+  if (current && current.status === 'verified') return
+  if (current && current.status === 'published' && current.signature === signature) return
+  if (current && current.status === 'rejected' && current.signature === signature) return
+  if (Date.now() - lastProposalAt < 5 * 60_000) return
+
+  lastProposalAt = Date.now()
+  updateAgent(def.id, { task: 'Verifying engine proposal', detail: 'unit tests + corpus bench in a sandbox' })
+  log({
+    agentId: def.id,
+    kind: 'system',
+    level: 'info',
+    text: 'engine proposal: running generated tests + corpus bench',
+  })
+
+  const verdict = await verifyProposal(engineFiles(), samples)
+  if (!verdict.ok) {
+    state.research.proposal = {
+      id: `engine-${Date.now().toString(36)}`,
+      at: Date.now(),
+      signature,
+      status: 'rejected',
+      branch: '',
+      title: 'engine proposal rejected',
+      body: '',
+      metrics: verdict.metrics,
+      reason: verdict.reason,
+      attempts: 0,
+    }
+    log({ agentId: def.id, kind: 'error', level: 'warn', text: `engine proposal rejected: ${verdict.reason}` })
+    persist()
+    return
+  }
+
+  const proposal = buildProposal(verdict.metrics, enabled, verdict.reason)
+  state.research.proposal = proposal
+  log({
+    agentId: def.id,
+    kind: 'system',
+    level: 'good',
+    text: `engine proposal verified · ${verdict.reason} · queued for GHOST`,
+  })
+  persist(true)
+}
+
+/** GHOST opens the PR. Additive branch, never a direct push to main. */
+async function publishEngineProposal(def: AgentDef): Promise<boolean> {
+  const state = getState()
+  const proposal = state.research.proposal
+  if (!proposal || proposal.status !== 'verified') return false
+
+  updateAgent(def.id, { state: 'publishing', task: 'Opening engine PR', detail: proposal.branch })
+  const result = await openPullRequest({
+    branch: proposal.branch,
+    files: engineFiles(),
+    title: proposal.title,
+    body: proposal.body,
+  })
+
+  if (result.ok) {
+    proposal.status = 'published'
+    proposal.prUrl = result.url
+    proposal.prNumber = result.number
+    log({
+      agentId: def.id,
+      kind: 'system',
+      level: 'good',
+      text: `engine PR opened · #${result.number} · ${proposal.metrics.identifiers} identifiers verified`,
+    })
+    addWorklog({
+      agentId: def.id,
+      kind: 'engine',
+      title: `ENGINE PR #${result.number} · ${proposal.title}`,
+      summary: `${proposal.metrics.samples} samples · ${proposal.metrics.literals} literals · ${proposal.metrics.identifiers} identifiers · tests pass · ${result.url}`,
+      files: engineFiles().map((f) => f.path),
+      findings: 0,
+      decoded: proposal.metrics.identifiers,
+      payloads: 0,
+      artifacts: [],
+      tokens: 0,
+      model: 'github:pr',
+      durationMs: 0,
+    })
+    persist(true)
+    return true
+  }
+
+  proposal.attempts = (proposal.attempts || 0) + 1
+  if (proposal.attempts >= 3) {
+    proposal.status = 'rejected'
+    proposal.reason = result.message
+  }
+  log({
+    agentId: def.id,
+    kind: 'error',
+    level: 'warn',
+    text: `engine PR failed (${proposal.attempts}/3): ${result.message.slice(0, 160)}`,
+  })
+  persist(true)
+  return false
 }
 
 /* ----------------------------------------------------------------- publish */
@@ -835,6 +959,7 @@ async function auditPublished(def: AgentDef): Promise<{ checked: number; missing
 async function runPublish(def: AgentDef): Promise<void> {
   const started = Date.now()
   const state = getState()
+  await publishEngineProposal(def)
   const pending = state.reports
     .filter((r) => !r.published)
     .sort((a, b) => (b.decoded || 0) - (a.decoded || 0) || a.at - b.at)

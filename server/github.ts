@@ -36,6 +36,87 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (raw ? JSON.parse(raw) : {}) as T
 }
 
+export interface PullRequestResult {
+  ok: boolean
+  url?: string
+  number?: number
+  branch?: string
+  message: string
+}
+
+/**
+ * Publish a verified patch on its own branch and open a PR against the default
+ * branch. The engine repo is never modified directly by the office.
+ */
+export async function openPullRequest(opts: {
+  branch: string
+  files: RepoFile[]
+  title: string
+  body: string
+}): Promise<PullRequestResult> {
+  if (!CONFIG.github.token) return { ok: false, message: 'GITHUB_TOKEN is not set — PR skipped' }
+  if (!opts.files.length) return { ok: false, message: 'nothing to propose' }
+
+  try {
+    // Idempotent: a second instance (or a restart) must not open a twin PR.
+    const open = await request<Array<{ number: number; html_url: string; title: string; head: { ref: string } }>>(
+      'GET',
+      '/pulls?state=open&per_page=30',
+    )
+    const existing = open.find(
+      (pr) => pr.head.ref.startsWith('anticompany/engine-') && pr.title.startsWith('engine: auto-learned'),
+    )
+    if (existing) {
+      return {
+        ok: true,
+        url: existing.html_url,
+        number: existing.number,
+        branch: existing.head.ref,
+        message: `PR #${existing.number} is already open`,
+      }
+    }
+
+    const ref = await request<{ object: { sha: string } }>('GET', `/git/ref/heads/${CONFIG.github.branch}`)
+    const base = ref.object.sha
+
+    await request('POST', '/git/refs', { ref: `refs/heads/${opts.branch}`, sha: base })
+
+    const tree: Array<{ path: string; mode: string; type: string; sha: string }> = []
+    for (const file of opts.files) {
+      const blob = await request<{ sha: string }>('POST', '/git/blobs', {
+        content: Buffer.from(file.content, 'utf8').toString('base64'),
+        encoding: 'base64',
+      })
+      tree.push({ path: file.path, mode: '100644', type: 'blob', sha: blob.sha })
+    }
+
+    const newTree = await request<{ sha: string }>('POST', '/git/trees', { base_tree: base, tree })
+    const commit = await request<{ sha: string }>('POST', '/git/commits', {
+      message: opts.title,
+      tree: newTree.sha,
+      parents: [base],
+    })
+    await request('PATCH', `/git/refs/heads/${opts.branch}`, { sha: commit.sha, force: true })
+
+    const pr = await request<{ html_url: string; number: number }>('POST', '/pulls', {
+      title: opts.title,
+      head: opts.branch,
+      base: CONFIG.github.branch,
+      body: opts.body,
+    })
+
+    return {
+      ok: true,
+      url: pr.html_url,
+      number: pr.number,
+      branch: opts.branch,
+      message: `opened PR #${pr.number}`,
+    }
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message : String(err) }
+  }
+}
+
 /**
  * One commit for the whole bundle (report + recovered artifacts) using the
  * Git Data API, so a shift never produces five separate commits.

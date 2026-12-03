@@ -12,6 +12,7 @@ const KIND_LABEL: Record<Worklog['kind'], string> = {
   brief: 'BRIEF',
   publish: 'PUSH',
   research: 'LAB',
+  engine: 'ENGINE',
 }
 
 function BossTab({
@@ -441,6 +442,24 @@ export function Panel({
                         <em>{t.verdict}</em>
                       </div>
                     ))}
+                  </div>
+                )}
+                {state.research.proposal && (
+                  <div className="lab-engine">
+                    <span className={`lab-engine-state ${state.research.proposal.status}`}>
+                      {state.research.proposal.status === 'published'
+                        ? `PR #${state.research.proposal.prNumber}`
+                        : state.research.proposal.status === 'verified'
+                          ? 'PR QUEUED'
+                          : 'GATE FAILED'}
+                    </span>
+                    {state.research.proposal.status === 'published' && state.research.proposal.prUrl ? (
+                      <a href={state.research.proposal.prUrl} target="_blank" rel="noreferrer">
+                        {state.research.proposal.metrics.identifiers} identifiers verified → open PR
+                      </a>
+                    ) : (
+                      <code>{state.research.proposal.reason || state.research.proposal.title}</code>
+                    )}
                   </div>
                 )}
                 {!!state.research.corpus && (
