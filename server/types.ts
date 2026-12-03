@@ -28,7 +28,7 @@ export interface Worklog {
   id: string
   agentId: string
   at: number
-  kind: 'scan' | 'brief' | 'publish'
+  kind: 'scan' | 'brief' | 'publish' | 'research'
   title: string
   summary: string
   files: string[]
@@ -76,6 +76,7 @@ export interface Report {
   files: string[]
   findings: number
   engine: 'llm' | 'fallback'
+  category?: 'intel' | 'research'
   decoded: number
   artifacts: string[]
   published: boolean
@@ -131,6 +132,15 @@ export interface Coverage {
   source: 'local' | 'github' | 'none'
 }
 
+export interface ResearchState {
+  enabled: string[]
+  lastBenchmark: import('./research.ts').Benchmark | null
+  lastClassifier: import('./research.ts').ClassifierResult | null
+  trials: import('./research.ts').StrategyTrial[]
+  model: import('./research.ts').ResearchModel | null
+  notes: string[]
+}
+
 export interface OfficeState {
   bootedAt: number
   engineVersion: string
@@ -139,6 +149,7 @@ export interface OfficeState {
   findings: Finding[]
   reports: Report[]
   worklogs: Worklog[]
+  research: ResearchState
   commits: CommitInfo[]
   activity: ActivityItem[]
   coverage: Coverage

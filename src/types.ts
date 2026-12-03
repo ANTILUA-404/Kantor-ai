@@ -18,7 +18,7 @@ export interface Worklog {
   id: string
   agentId: string
   at: number
-  kind: 'scan' | 'brief' | 'publish'
+  kind: 'scan' | 'brief' | 'publish' | 'research'
   title: string
   summary: string
   files: string[]
@@ -75,6 +75,7 @@ export interface Report {
   files: string[]
   findings: number
   engine: 'llm' | 'fallback'
+  category?: 'intel' | 'research'
   decoded: number
   artifacts: string[]
   published: boolean
@@ -107,6 +108,26 @@ export interface OfficeState {
   findings: Finding[]
   reports: Report[]
   worklogs: Worklog[]
+  research: {
+    enabled: string[]
+    lastBenchmark: null | {
+      at: number
+      files: number
+      totalStrings: number
+      ms: number
+      families: Array<{ family: string; files: number; strings: number; zeroFiles: number }>
+    }
+    lastClassifier: null | {
+      at: number
+      samples: number
+      accuracy: number
+      perFamily: Array<{ family: string; precision: number; recall: number; support: number }>
+      topFeatures: Array<{ name: string; score: number }>
+    }
+    trials: Array<{ strategy: string; extra: number; filesImproved: number; verdict: string }>
+    model: unknown
+    notes: string[]
+  }
   commits: CommitInfo[]
   activity: ActivityItem[]
   coverage: { totalFiles: number; analyzed: string[]; lastSyncAt: number | null; source: string }

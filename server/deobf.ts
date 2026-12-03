@@ -17,7 +17,7 @@ export interface RecoveredString {
   line: number
   raw: string
   decoded: string
-  method: 'xor' | 'blind-xor' | 'char' | 'escape' | 'base64' | 'hex' | 'zlib' | 'utf16'
+  method: 'xor' | 'blind-xor' | 'single-xor' | 'addsub' | 'reverse' | 'char' | 'escape' | 'base64' | 'hex' | 'zlib' | 'utf16'
   bytes: number
 }
 
@@ -27,6 +27,16 @@ export interface ExtractedPayload {
   bytes: number
   preview: string
   text: string
+}
+
+export interface StrategyFlags {
+  singleByteXor?: boolean
+  addSub?: boolean
+  reverse?: boolean
+}
+
+export interface DeobfOptions {
+  strategies?: StrategyFlags
 }
 
 export interface DeobfResult {
@@ -393,11 +403,83 @@ function decodeUtf16Hex(literals: LiteralRef[], src: string, result: DeobfResult
   }
 }
 
+/**
+ * Research strategies. They are data-driven passes, not generated code:
+ * ECHO can enable them after a benchmark proves they recover more plaintext.
+ */
+function strategyPass(
+  literals: LiteralRef[],
+  src: string,
+  result: DeobfResult,
+  seen: Set<string>,
+  flags: StrategyFlags,
+) {
+  if (!flags.singleByteXor && !flags.addSub && !flags.reverse) return
+  const ciphers = literals
+    .filter((l) => l.buf.length >= 6 && l.buf.length <= 2048 && printableRatio(l.buf) < 0.55)
+    .slice(0, 40)
+  let budget = 7000
+
+  const accept = (buf: Buffer): string | null => {
+    if (printableRatio(buf) < 0.95) return null
+    const text = buf.toString('utf8')
+    if (text.length < 8 || seen.has(text) || !hasLetters(text, 4)) return null
+    if (!/[\s:/._-]/.test(text)) return null
+    if (looksLikeCodeFragment(text)) return null
+    return text
+  }
+
+  const record = (lit: LiteralRef, method: RecoveredString['method'], text: string) => {
+    seen.add(text)
+    result.recovered.push({
+      line: lineAt(src, lit.index),
+      raw: lit.inner.slice(0, 96),
+      decoded: text,
+      method,
+      bytes: lit.buf.length,
+    })
+  }
+
+  for (const lit of ciphers) {
+    if (flags.singleByteXor) {
+      for (let key = 1; key < 256 && budget > 0; key += 1, budget -= 1) {
+        const buf = Buffer.from(lit.buf.map((b) => b ^ key))
+        const text = accept(buf)
+        if (text) {
+          record(lit, 'single-xor', text)
+          break
+        }
+      }
+    }
+    if (flags.addSub) {
+      for (let key = 1; key < 256 && budget > 0; key += 1, budget -= 2) {
+        const added = Buffer.from(lit.buf.map((b) => (b + key) & 0xff))
+        const subText = accept(added)
+        if (subText) {
+          record(lit, 'addsub', subText)
+          break
+        }
+        const subbed = Buffer.from(lit.buf.map((b) => (b - key + 256) & 0xff))
+        const addText = accept(subbed)
+        if (addText) {
+          record(lit, 'addsub', addText)
+          break
+        }
+      }
+    }
+    if (flags.reverse && budget > 0) {
+      budget -= 1
+      const text = accept(Buffer.from([...lit.buf].reverse()))
+      if (text) record(lit, 'reverse', text)
+    }
+  }
+}
+
 function slug(file: string): string {
   return file.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-90)
 }
 
-export function deobfuscate(file: string, src: string): DeobfResult {
+export function deobfuscate(file: string, src: string, options: DeobfOptions = {}): DeobfResult {
   const recovered: RecoveredString[] = []
   const payloads: ExtractedPayload[] = []
   const replacements: Array<{ start: number; end: number; text: string }> = []
@@ -420,6 +502,7 @@ export function deobfuscate(file: string, src: string): DeobfResult {
     decodeLiteralTable(literals, src, result, seen)
     blindXor(literals, src, result, seen)
     decodeUtf16Hex(literals, src, result, seen)
+    strategyPass(literals, src, result, seen, options.strategies || {})
   }
   decodeBlobs(src, result, payloads)
 

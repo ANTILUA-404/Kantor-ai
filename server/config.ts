@@ -39,6 +39,7 @@ export const CONFIG = {
   maxFileBytes: Number(process.env.MAX_FILE_BYTES || 150000),
   publishMinIntervalMs: Number(process.env.PUBLISH_MIN_INTERVAL_MS || 1800000),
   localProjectPath: process.env.LOCAL_PROJECT_PATH || '',
+  corpusPath: process.env.CORPUS_PATH || '',
   llm: {
     baseUrl: (process.env.LLM_BASE_URL || 'https://api.tokenrouter.com/v1').replace(/\/+$/, ''),
     apiKey: process.env.LLM_API_KEY || '',

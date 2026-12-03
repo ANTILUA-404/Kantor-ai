@@ -11,6 +11,7 @@ const KIND_LABEL: Record<Worklog['kind'], string> = {
   scan: 'SCAN',
   brief: 'BRIEF',
   publish: 'PUSH',
+  research: 'LAB',
 }
 
 function BossTab({
@@ -398,6 +399,49 @@ export function Panel({
                 <button className="btn btn-small" onClick={onRefreshCommits}>
                   REFRESH COMMITS
                 </button>
+              </div>
+
+              <div className="ops-card ops-wide">
+                <div className="ops-label">RESEARCH LAB · ECHO</div>
+                <div className="lab-grid">
+                  <div className="lab-stat">
+                    <span className="lab-num">{state.research.lastBenchmark?.totalStrings ?? 0}</span>
+                    <span className="boss-cap">STRINGS / CORPUS</span>
+                  </div>
+                  <div className="lab-stat">
+                    <span className="lab-num">{state.research.lastBenchmark?.files ?? 0}</span>
+                    <span className="boss-cap">SAMPLES</span>
+                  </div>
+                  <div className="lab-stat">
+                    <span className="lab-num good">{state.research.lastClassifier?.accuracy ?? 0}%</span>
+                    <span className="boss-cap">CLASSIFIER ACC</span>
+                  </div>
+                  <div className="lab-stat">
+                    <span className="lab-num">{state.research.enabled.length}</span>
+                    <span className="boss-cap">STRATEGI AKTIF</span>
+                  </div>
+                </div>
+                {!!state.research.trials.length && (
+                  <div className="lab-trials">
+                    {state.research.trials.map((t) => (
+                      <div key={t.strategy} className={`lab-trial ${t.verdict}`}>
+                        <span>{t.strategy}</span>
+                        <strong>
+                          {t.extra >= 0 ? '+' : ''}
+                          {t.extra}
+                        </strong>
+                        <em>{t.verdict}</em>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!!state.research.notes.length && (
+                  <div className="lab-notes">
+                    {state.research.notes.slice(0, 3).map((n) => (
+                      <code key={n}>{n}</code>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="ops-card ops-wide">

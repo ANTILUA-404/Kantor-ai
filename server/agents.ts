@@ -50,6 +50,17 @@ export const AGENTS: AgentDef[] = [
     duties: ['Finding correlation', 'Report synthesis', 'Coverage bookkeeping'],
   },
   {
+    id: 'echo',
+    codename: 'ECHO',
+    role: 'Research Engineer',
+    skill: 'deobf',
+    color: '#38bdf8',
+    accent: '#075985',
+    station: { x: -10.4, z: 4.6, rot: 0.42 },
+    bio: 'Benchmarks the engine against the corpus, trains the family classifier and kills bad hypotheses before they reach production.',
+    duties: ['Corpus benchmarking', 'Family classification (LOO)', 'Strategy experiments'],
+  },
+  {
     id: 'ghost',
     codename: 'GHOST',
     role: 'Release Engineer',

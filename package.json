@@ -13,7 +13,9 @@
     "dev:server": "tsx watch server/index.ts",
     "build": "vite build",
     "start": "tsx server/index.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "bench": "tsx scripts/bench.ts",
+    "test:deobf": "tsx scripts/test-deobf.ts"
   },
   "dependencies": {
     "@react-three/fiber": "^9.1.2",

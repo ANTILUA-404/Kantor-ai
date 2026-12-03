@@ -52,10 +52,39 @@ per publish, bukan commit terpisah-pisah.
 | **NYX** | VM & Control-Flow Analyst | `deobf` | Sample korpus, VM dispatcher, flattened CFG |
 | **ZERO** | Code Quality Gate | `no-slop` | Audit `.py/.ts/.js`: bare except, debug print, dead code |
 | **VEX** | Intel Rapporteur | `deobf` | Korelasi temuan, shift brief, coverage |
+| **ECHO** | Research Engineer | `deobf` | Benchmark korpus, latih classifier family, uji strategi baru |
 | **GHOST** | Release Engineer | `ops` | Commit report + artifact + `INDEX.md` ke GitHub |
 
 Tiap shift menghasilkan **laporan kerja** untuk bos: file yang disentuh,
 jumlah signal, string yang dipulihkan, artifact, model, durasi, token.
+
+## Riset & belajar (lab ECHO)
+
+ECHO tidak sekadar scan — dia mengukur engine-nya sendiri:
+
+1. **Benchmark korpus** — 29 sample / 15 family, hitung string yang dipulihkan
+   per family, catat yang masih 0.
+2. **Uji strategi** — single-byte XOR, ADD/SUB, reversed literal dijalankan pada
+   korpus yang sama; hanya diadopsi kalau menambah ≥3 string di ≥2 family.
+   Kalau tidak, dicatat sebagai dead-end (biar shift berikutnya tidak mengulang).
+3. **Classifier family** — nearest-centroid dengan evaluasi leave-one-out,
+   jadi akurasinya jujur (bukan diukur di data latih). Model centroid disimpan.
+4. **Research note** — hasil + hipotesis + eksperimen berikutnya, dipublish ke
+   `research/` di repo target dan masuk inbox bos.
+
+Hasil run pertama vs kedua (fitur `locals`, `functions`, `concat`, `hexConst`,
+`pcall`, `metatable`, `lengthOp`, `longStrings` ditambahkan):
+
+| Run | Accuracy (LOO) | Catatan |
+| --- | ---: | --- |
+| 1 | 51.7% | fitur dasar |
+| 2 | **58.6%** (+6.9pp) | fitur diskriminatif baru |
+
+Strategi XOR/ADD-SUB/reverse: **flat** di 15 family — hasil negatif yang
+disimpan, bukan disembunyikan. Gap yang tersisa (Boronide, Hercules, IronBrew,
+SynapseXen) butuh ekstraksi opcode table, bukan another XOR sweep.
+
+Reproduksi: `npm run bench` dan `npm run test:deobf <folder>`.
 
 ## Bos: ANTILUA
 

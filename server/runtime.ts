@@ -4,6 +4,15 @@ import { CONFIG, TARGET_REPO } from './config.ts'
 import { AGENTS, agentDef } from './agents.ts'
 import { analyzeFile, digest, severityLabel, verdict } from './analyzer.ts'
 import { deobfuscate, type DeobfResult } from './deobf.ts'
+import {
+  benchmark,
+  classify,
+  collectSamples,
+  corpusRoot,
+  flagsForEnabled,
+  trialStrategies,
+  type StrategyTrial,
+} from './research.ts'
 import { chat } from './llm.ts'
 import { publishFiles, type RepoFile } from './github.ts'
 import { getSource } from './source.ts'
@@ -155,7 +164,9 @@ async function runAnalysis(def: AgentDef): Promise<void> {
       updateAgent(def.id, { findings: (state.agents[def.id]?.findings || 0) + scan.findings.length })
 
       if (/\.(lua|luau|py|js|mjs)$/i.test(file.path)) {
-        const deobf = deobfuscate(file.path, content)
+        const deobf = deobfuscate(file.path, content, {
+          strategies: flagsForEnabled(state.research.enabled),
+        })
         if (deobf.recovered.length || deobf.payloads.length) deobfs.push(deobf)
       }
     } catch (err) {
@@ -516,6 +527,240 @@ ${body.trim()}
   log({ agentId: def.id, kind: 'report', level: 'good', text: `filed ${report.title}` })
 }
 
+/* ----------------------------------------------------------------- research */
+
+function researchFallbackBody(
+  baseline: ReturnType<typeof benchmark>,
+  trials: StrategyTrial[],
+  accuracy: number,
+  worst: Array<{ family: string; recall: number }>,
+): string {
+  const zero = baseline.families.filter((f) => f.strings === 0).map((f) => f.family)
+  return `## Findings
+Benchmark covered ${baseline.files} samples across ${baseline.families.length} families, recovering ${baseline.totalStrings} strings. ${zero.length ? `${zero.length} families still return zero: ${zero.join(', ')}.` : 'Every family yielded at least one string.'} Classifier leave-one-out accuracy is ${accuracy}%${worst.length ? `, weakest on ${worst.map((w) => `${w.family} (${w.recall}%)`).join(', ')}` : ''}.
+
+## Hypothesis
+${zero.length ? `The zero families store strings as VM constants rather than literals, so the current decoder never sees them. The next lever is opcode-table extraction, not another XOR sweep.` : 'Remaining gaps are per-file, not per-family.'}
+
+## Next experiment
+${trials.filter((t) => t.verdict === 'flat').map((t) => `- ${t.strategy}: no gain (${t.extra}) — close this line of inquiry.`).join('\n') || '- Keep the current decoder set.'}
+- Add an opcode-table extractor for ${zero[0] || 'the weakest family'} and measure recovered strings before/after.
+- Re-run this benchmark after every engine change; accuracy and recovery must both move.`
+}
+
+async function runResearch(def: AgentDef): Promise<void> {
+  const started = Date.now()
+  const state = getState()
+  const model = agentModel(def.id)
+  const root = corpusRoot()
+
+  if (!root) {
+    updateAgent(def.id, {
+      state: 'blocked',
+      task: 'Corpus not found',
+      detail: 'Set CORPUS_PATH or LOCAL_PROJECT_PATH so the lab has samples',
+      cycles: (state.agents[def.id]?.cycles || 0) + 1,
+      lastActionAt: Date.now(),
+    })
+    log({ agentId: def.id, kind: 'error', level: 'warn', text: 'research skipped: corpus not found' })
+    return
+  }
+
+  updateAgent(def.id, { state: 'working', task: 'Benchmarking corpus', detail: root })
+  log({ agentId: def.id, kind: 'system', level: 'info', text: `lab run · corpus ${root}` })
+
+  const samples = collectSamples(2, 36)
+  if (!samples.length) {
+    updateAgent(def.id, { state: 'idle', task: 'No usable samples', detail: root })
+    log({ agentId: def.id, kind: 'error', level: 'warn', text: 'research: no samples under size cap' })
+    return
+  }
+
+  const flags = flagsForEnabled(state.research.enabled)
+  const baseline = benchmark(samples, flags)
+  updateAgent(def.id, { task: `Testing ${3} strategies`, detail: `${samples.length} samples` })
+  const trials = trialStrategies(samples, baseline)
+  updateAgent(def.id, { task: 'Training family classifier', detail: 'leave-one-out nearest centroid' })
+  const { result: classifier, model: trained } = classify(samples)
+
+  const adopted = trials.find(
+    (t) =>
+      t.verdict === 'gain' &&
+      t.extra >= 3 &&
+      t.filesImproved >= 2 &&
+      !state.research.enabled.includes(t.strategy),
+  )
+  if (adopted) {
+    state.research.enabled.push(adopted.strategy)
+    log({
+      agentId: def.id,
+      kind: 'system',
+      level: 'good',
+      text: `adopted strategy "${adopted.strategy}" (+${adopted.extra} strings on ${adopted.filesImproved} families)`,
+    })
+  }
+
+  const zeroFamilies = baseline.families.filter((f) => f.strings === 0)
+  const worst = classifier.perFamily.slice(0, 3).map((f) => ({ family: f.family, recall: f.recall }))
+
+  const system = `You are ${def.codename}, the ${def.role} at ANTICOMPANY, reporting to ANTILUA.
+You run experiments on a Lua deobfuscation engine. Be terse and scientific: numbers, not adjectives.
+Markdown only, max 300 words. Never invent measurements that are not in the data.`
+
+  const user = `CORPUS: ${samples.length} samples / ${baseline.families.length} families
+BENCHMARK: ${baseline.totalStrings} strings recovered in ${baseline.ms}ms
+PER FAMILY:
+${baseline.families.map((f) => `- ${f.family}: ${f.strings} strings across ${f.files} files${f.zeroFiles ? ` (${f.zeroFiles} zero)` : ''}`).join('\n')}
+STRATEGY TRIALS:
+${trials.map((t) => `- ${t.strategy}: extra=${t.extra}, families improved=${t.filesImproved}, verdict=${t.verdict}`).join('\n')}
+CLASSIFIER: leave-one-out accuracy ${classifier.accuracy}% on ${classifier.samples} samples
+WEAKEST FAMILIES: ${worst.map((w) => `${w.family} ${w.recall}%`).join(', ') || 'n/a'}
+TOP FEATURES: ${classifier.topFeatures.map((f) => `${f.name} (${f.score})`).join(', ')}
+ENABLED STRATEGIES: ${state.research.enabled.join(', ') || 'none'}
+
+Write exactly:
+## Findings
+## Hypothesis
+## Next experiment
+Each 2-4 bullets/sentences. Propose ONE concrete engine change that could raise recovered strings.`
+
+  let body = ''
+  let engine: Report['engine'] = 'fallback'
+  let tokens = 0
+  try {
+    const res = await chat(system, user, { providerId: model.provider, model: model.model })
+    body = res.text
+    tokens = res.tokens
+    engine = 'llm'
+    state.stats.llmOk += 1
+    state.stats.tokens += tokens
+    state.llm = { status: 'ok', model: `${res.provider}/${res.model}`, lastError: null, lastAt: Date.now() }
+    updateAgent(def.id, { tokens: (state.agents[def.id]?.tokens || 0) + tokens })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    state.stats.llmFail += 1
+    state.llm = { status: 'error', model: `${model.provider}/${model.model}`, lastError: msg.slice(0, 200), lastAt: Date.now() }
+    log({ agentId: def.id, kind: 'error', level: 'error', text: `LLM offline, research note degraded: ${msg.slice(0, 110)}` })
+    body = researchFallbackBody(baseline, trials, classifier.accuracy, worst)
+  }
+
+  const at = Date.now()
+  const id = `research-${new Date(at).toISOString().slice(0, 10).replace(/-/g, '')}-${at.toString(36).slice(-5)}`
+  const previous = state.research.lastClassifier
+  const delta = previous ? Math.round((classifier.accuracy - previous.accuracy) * 10) / 10 : null
+
+  const familyRows = baseline.families
+    .map((f) => `| ${f.family} | ${f.files} | ${f.strings} | ${f.zeroFiles} |`)
+    .join('\n')
+  const trialRows = trials
+    .map((t) => `| ${t.strategy} | ${t.extra >= 0 ? '+' : ''}${t.extra} | ${t.filesImproved} | ${t.verdict} |`)
+    .join('\n')
+  const classRows = classifier.perFamily
+    .map((f) => `| ${f.family} | ${f.support} | ${f.precision}% | ${f.recall}% |`)
+    .join('\n')
+
+  const report: Report = {
+    id,
+    title: `${def.codename} · lab run · ${baseline.totalStrings} strings · acc ${classifier.accuracy}%`,
+    agentId: def.id,
+    at,
+    summary: `${baseline.files} samples · ${baseline.totalStrings} strings · classifier ${classifier.accuracy}%${delta !== null ? ` (${delta >= 0 ? '+' : ''}${delta}pp)` : ''} · ${adopted ? `adopted ${adopted.strategy}` : 'no strategy adopted'}`,
+    markdown: `# RESEARCH NOTE — ${def.codename}
+
+> **ANTICOMPANY** · research division of ANTILUA
+> Target corpus: \`${root}\`
+> Model: \`${model.provider}/${model.model}\` · Engine: \`${engine}\` · Tokens: ${tokens}
+> Time: ${fmtTime(at)} · Samples: ${baseline.files} · Runtime: ${baseline.ms}ms
+
+## Corpus benchmark
+
+| Family | Files | Strings recovered | Zero files |
+| --- | ---: | ---: | ---: |
+${familyRows}
+
+**Total: ${baseline.totalStrings} strings** across ${baseline.families.length} families.
+
+## Strategy trials
+
+| Strategy | Extra strings | Families improved | Verdict |
+| --- | ---: | ---: | --- |
+${trialRows}
+
+${adopted ? `**Adopted:** ${adopted.strategy} is now enabled for all scans.` : '**No strategy adopted this run** — no candidate cleared the +3 strings / 2 families bar.'}
+
+## Family classifier
+
+Leave-one-out accuracy: **${classifier.accuracy}%** on ${classifier.samples} samples${delta !== null ? ` (${delta >= 0 ? '+' : ''}${delta}pp vs previous run)` : ''}.
+
+| Family | Support | Precision | Recall |
+| --- | ---: | ---: | ---: |
+${classRows}
+
+Top discriminative features: ${classifier.topFeatures.map((f) => `\`${f.name}\` (${f.score})`).join(', ')}.
+
+${body.trim()}
+
+## Enabled strategies
+
+${state.research.enabled.length ? state.research.enabled.map((s) => `- ${s}`).join('\n') : '- none (baseline engine only)'}
+
+---
+*ANTICOMPANY lab · engine v${'2.0.1'} · auto-generated. Numbers are reproducible with \`npm run bench\`.*
+`,
+    files: samples.map((s) => s.file).slice(0, 12),
+    findings: 0,
+    engine,
+    category: 'research',
+    decoded: baseline.totalStrings,
+    artifacts: [],
+    published: false,
+  }
+
+  saveReport(report)
+
+  state.research = {
+    enabled: state.research.enabled,
+    lastBenchmark: baseline,
+    lastClassifier: classifier,
+    trials,
+    model: trained,
+    notes: [
+      `${new Date(at).toISOString().slice(0, 16).replace('T', ' ')} · ${baseline.totalStrings} strings · acc ${classifier.accuracy}%${adopted ? ` · adopted ${adopted.strategy}` : ''}`,
+      ...state.research.notes,
+    ].slice(0, 8),
+  }
+
+  addWorklog({
+    agentId: def.id,
+    kind: 'research',
+    title: report.title,
+    summary: report.summary,
+    files: samples.map((s) => s.file).slice(0, 8),
+    findings: 0,
+    decoded: baseline.totalStrings,
+    payloads: 0,
+    artifacts: [],
+    tokens,
+    model: `${model.provider}/${model.model}`,
+    durationMs: Date.now() - started,
+    reportId: report.id,
+  })
+
+  updateAgent(def.id, {
+    state: 'idle',
+    task: `Research note filed · ${report.id}`,
+    detail: report.summary,
+    cycles: (state.agents[def.id]?.cycles || 0) + 1,
+    lastActionAt: Date.now(),
+  })
+  log({
+    agentId: def.id,
+    kind: 'report',
+    level: 'good',
+    text: `lab: ${baseline.totalStrings} strings · classifier ${classifier.accuracy}%${adopted ? ` · adopted ${adopted.strategy}` : ''}`,
+  })
+}
+
 /* ----------------------------------------------------------------- publish */
 
 async function runPublish(def: AgentDef): Promise<void> {
@@ -560,8 +805,9 @@ async function runPublish(def: AgentDef): Promise<void> {
 
   for (const report of pending) {
     const artifacts = loadArtifacts(report.id)
+    const folder = report.category === 'research' ? 'research' : CONFIG.github.reportsDir
     const files: RepoFile[] = [
-      { path: `${CONFIG.github.reportsDir}/${report.id}.md`, content: report.markdown },
+      { path: `${folder}/${report.id}.md`, content: report.markdown },
       ...artifacts,
     ]
     const result = await publishFiles(
@@ -572,7 +818,7 @@ async function runPublish(def: AgentDef): Promise<void> {
       report.published = true
       report.url = result.url
       report.commit = result.commit
-      report.path = `${CONFIG.github.reportsDir}/${report.id}.md`
+      report.path = `${folder}/${report.id}.md`
       state.stats.published += 1
       state.stats.lastPublishAt = Date.now()
       state.commits.unshift({
@@ -662,6 +908,7 @@ export async function runCycle(forceAgentId?: string): Promise<{ ok: boolean; me
     const def = pickAgent(forceAgentId)
     log({ agentId: def.id, kind: 'system', level: 'info', text: `shift start · ${def.role}` })
     if (def.id === 'ghost') await runPublish(def)
+    else if (def.id === 'echo') await runResearch(def)
     else if (def.id === 'vex') await runSynthesis(def)
     else await runAnalysis(def)
 
