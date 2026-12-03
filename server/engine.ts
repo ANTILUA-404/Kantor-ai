@@ -388,6 +388,9 @@ only exist after opcode dispatch.
  * is skipped instead of guessing.
  */
 export function patchCli(source: string): string | null {
+  // Already patched (main may have merged a previous proposal): leave it alone.
+  if (source.includes('--autolearn') && source.includes('_autolearn_sidecar(')) return source
+
   const lines = source.split('\n')
   const out: string[] = []
   let flag = false

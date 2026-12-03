@@ -15,7 +15,7 @@ import {
   type StrategyTrial,
 } from './research.ts'
 import { chat } from './llm.ts'
-import { fileExists, listDir, openPullRequest, publishFiles, type RepoFile } from './github.ts'
+import { fileExists, fileMatches, listDir, openPullRequest, publishFiles, type RepoFile } from './github.ts'
 import { buildProposal, engineFiles, engineHash, verifyProposal } from './engine.ts'
 import { analyzeStructure, summariseIr, type IrReport } from './ir.ts'
 import { extractPattern, patternArtifacts, type PatternRecord } from './patterns.ts'
@@ -1000,6 +1000,35 @@ async function maybeProposeEngine(
   const files = await engineFiles()
   const contentHash = engineHash(files)
 
+  // Nothing to propose when the repo already holds every generated file: this is
+  // what keeps a merged proposal from turning into an empty PR.
+  const onMain = (await Promise.all(files.map((f) => fileMatches(f.path, f.content)))).every(Boolean)
+  if (onMain) {
+    if (!current || current.contentHash !== contentHash || current.status !== 'published') {
+      state.research.proposal = {
+        id: current?.id || `engine-${Date.now().toString(36)}`,
+        at: current?.at || Date.now(),
+        signature,
+        status: 'published',
+        branch: current?.branch || '',
+        title: 'engine: patch already on main',
+        body: '',
+        metrics: current?.metrics || { samples: 0, literals: 0, identifiers: 0, tests: 0, ms: 0 },
+        contentHash,
+        reason: 'already on main — no diff',
+        attempts: 0,
+      }
+      log({
+        agentId: def.id,
+        kind: 'system',
+        level: 'good',
+        text: 'engine patch already on main · no PR needed',
+      })
+      persist(true)
+    }
+    return
+  }
+
   if (current && current.status === 'verified') return
   if (current && current.status === 'published' && current.contentHash === contentHash) return
   if (current && current.status === 'rejected' && current.signature === signature) return
@@ -1056,6 +1085,14 @@ async function publishEngineProposal(def: AgentDef): Promise<boolean> {
 
   updateAgent(def.id, { state: 'publishing', task: 'Opening engine PR', detail: proposal.branch })
   const files = await engineFiles()
+  const onMain = (await Promise.all(files.map((f) => fileMatches(f.path, f.content)))).every(Boolean)
+  if (onMain) {
+    proposal.status = 'published'
+    proposal.reason = 'already on main — no diff'
+    log({ agentId: def.id, kind: 'system', level: 'good', text: 'engine patch already on main · PR skipped' })
+    persist(true)
+    return false
+  }
   const result = await openPullRequest({
     branch: proposal.branch,
     files,

@@ -49,6 +49,13 @@ export async function getFile(filePath: string): Promise<string | null> {
   }
 }
 
+/** True when the repo already holds exactly this content at this path. */
+export async function fileMatches(filePath: string, content: string): Promise<boolean> {
+  const current = await getFile(filePath)
+  if (current === null) return false
+  return current.replace(/\r\n/g, '\n') === content.replace(/\r\n/g, '\n')
+}
+
 export interface PullRequestResult {
   ok: boolean
   url?: string
