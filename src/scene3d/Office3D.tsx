@@ -35,19 +35,6 @@ function Controls() {
   return null
 }
 
-function CameraDrift({ active }: { active: boolean }) {
-  const { camera } = useThree()
-  const base = useRef<THREE.Vector3 | null>(null)
-  useFrame(({ clock }) => {
-    if (!active) return
-    if (!base.current) base.current = camera.position.clone()
-    const t = clock.elapsedTime * 0.08
-    camera.position.x = base.current.x + Math.sin(t) * 0.35
-    camera.position.y = base.current.y + Math.sin(t * 1.3) * 0.18
-  })
-  return null
-}
-
 export function Office3D({
   crew,
   onSelect,
@@ -79,7 +66,6 @@ export function Office3D({
       <color attach="background" args={['#04060b']} />
       <fog attach="fog" args={['#04060b', 20, 52]} />
       <Controls />
-      <CameraDrift active={false} />
       <Bunker crew={crew} onSelect={onSelect} />
       {crew.map((agent, index) => (
         <AgentAvatar key={agent.id} agent={agent} index={index} onSelect={onSelect} />

@@ -167,18 +167,7 @@ let cached: Source | null = null
 export function getSource(): Source {
   if (cached) return cached
   const local = CONFIG.localProjectPath
-  if (local && fs.existsSync(local)) {
-    cached = new LocalSource(local)
-  } else if (CONFIG.github.token || true) {
-    cached = new GithubSource()
-  } else {
-    cached = {
-      mode: 'none',
-      label: 'no source',
-      listCodeFiles: async () => [],
-      readFile: async () => '',
-    }
-  }
+  cached = local && fs.existsSync(local) ? new LocalSource(local) : new GithubSource()
   return cached
 }
 
