@@ -37,6 +37,7 @@ export const CONFIG = {
   autorun: process.env.AGENT_AUTORUN !== '0',
   batchFiles: Number(process.env.AGENT_BATCH_FILES || 6),
   maxFileBytes: Number(process.env.MAX_FILE_BYTES || 150000),
+  publishMinIntervalMs: Number(process.env.PUBLISH_MIN_INTERVAL_MS || 1800000),
   localProjectPath: process.env.LOCAL_PROJECT_PATH || '',
   llm: {
     baseUrl: (process.env.LLM_BASE_URL || 'https://api.tokenrouter.com/v1').replace(/\/+$/, ''),

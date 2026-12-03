@@ -361,7 +361,7 @@ ${body.trim()}
 
 async function runPublish(def: AgentDef): Promise<void> {
   const state = getState()
-  const pending = state.reports.filter((r) => !r.published).slice(0, 2)
+  const pending = state.reports.filter((r) => !r.published).slice(0, 1)
   if (!pending.length) {
     updateAgent(def.id, {
       state: 'idle',
@@ -371,6 +371,21 @@ async function runPublish(def: AgentDef): Promise<void> {
       lastActionAt: Date.now(),
     })
     log({ agentId: def.id, kind: 'system', level: 'info', text: 'nothing to publish, queue is clear' })
+    return
+  }
+
+  const waitMs = CONFIG.publishMinIntervalMs
+  const since = state.stats.lastPublishAt ? Date.now() - state.stats.lastPublishAt : Number.POSITIVE_INFINITY
+  if (since < waitMs) {
+    const minutes = Math.ceil((waitMs - since) / 60000)
+    updateAgent(def.id, {
+      state: 'idle',
+      task: 'Publish slot not open yet',
+      detail: `Next push window in ~${minutes}m · ${state.reports.filter((r) => !r.published).length} report(s) queued`,
+      cycles: (state.agents[def.id]?.cycles || 0) + 1,
+      lastActionAt: Date.now(),
+    })
+    log({ agentId: def.id, kind: 'system', level: 'info', text: `publish throttled · next window ~${minutes}m` })
     return
   }
 
@@ -389,6 +404,7 @@ async function runPublish(def: AgentDef): Promise<void> {
       report.commit = result.commit
       report.path = filePath
       state.stats.published += 1
+      state.stats.lastPublishAt = Date.now()
       state.commits.unshift({
         sha: result.commit || 'local',
         message: `intel: ${report.title}`,

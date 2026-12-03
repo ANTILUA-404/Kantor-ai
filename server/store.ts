@@ -40,7 +40,7 @@ export function initialState(): OfficeState {
       },
     ],
     coverage: { totalFiles: 0, analyzed: [], lastSyncAt: null, source: 'none' },
-    stats: { cycles: 0, tokens: 0, scans: 0, published: 0, llmOk: 0, llmFail: 0 },
+    stats: { cycles: 0, tokens: 0, scans: 0, published: 0, llmOk: 0, llmFail: 0, lastPublishAt: null },
     llm: { status: 'unknown', model: CONFIG.llm.model, lastError: null, lastAt: null },
     target: {
       owner: CONFIG.github.owner,

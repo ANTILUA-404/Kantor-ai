@@ -119,6 +119,7 @@ export interface OfficeState {
     published: number
     llmOk: number
     llmFail: number
+    lastPublishAt: number | null
   }
   llm: {
     status: 'ok' | 'error' | 'unknown' | 'disabled'

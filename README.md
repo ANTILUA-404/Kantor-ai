@@ -94,6 +94,7 @@ npm start                 # http://localhost:3001
 | `LOCAL_PROJECT_PATH` | opsional; kalau ada, analisis baca folder lokal |
 | `AGENT_CYCLE_MS` | interval antar shift (default 90000) |
 | `AGENT_BATCH_FILES` | file per shift (default 6) |
+| `PUBLISH_MIN_INTERVAL_MS` | jeda minimum antar commit report (default 30 menit) |
 | `AGENT_AUTORUN` | `0` untuk mulai dalam keadaan pause |
 | `DATA_DIR` | lokasi state + report (default `./data`) |
 
