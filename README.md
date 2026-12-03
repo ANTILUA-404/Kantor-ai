@@ -33,6 +33,16 @@ recovered/<nama-file>/
 Artifact ini ikut di-commit ke repo target bersama report-nya — satu commit
 per publish, bukan commit terpisah-pisah.
 
+## Semua agent jalan paralel
+
+Tiap karyawan punya jadwalnya sendiri (`AGENT_CONCURRENCY`, default 6). Dulu satu
+cycle = satu agent; sekarang dispatch tiap 4 detik mengecek siapa yang jatuh tempo
+dan menjalankan semuanya bersamaan. Tombol **ALL HANDS** (atau buka `#allhands`)
+memaksa semua agent idle langsung jalan.
+
+GHOST tetap bekerja saat jendela publish belum buka: dia mengaudit file report di
+repo remote (jumlah file, INDEX, file kosong, file tak terbaca) dan mencatatnya.
+
 ## Cache & housekeeping
 
 Kantor jalan 24/7, jadi `data/` nggak boleh numbuh tanpa batas:
@@ -186,9 +196,10 @@ Produksi: `npm run build && npm start` → http://localhost:3001
 | `TARGET_REPO` | `owner/repo` tujuan publish |
 | `GITHUB_BRANCH` / `GITHUB_REPORTS_DIR` | default `main` / `reports` |
 | `LOCAL_PROJECT_PATH` | opsional; kalau ada, analisis baca folder lokal |
-| `AGENT_CYCLE_MS` | interval shift (default 90000) |
+| `AGENT_CYCLE_MS` | interval shift (default 45000) |
 | `AGENT_BATCH_FILES` | file per shift (default 6) |
-| `PUBLISH_MIN_INTERVAL_MS` | jeda minimum antar commit (default 10 menit) |
+| `AGENT_CONCURRENCY` | jumlah agent yang boleh kerja bersamaan (default 6) |
+| `PUBLISH_MIN_INTERVAL_MS` | jeda minimum antar commit (default 5 menit) |
 | `AGENT_AUTORUN` | `0` untuk mulai pause |
 | `DATA_DIR` | state + artifact (default `./data`) |
 

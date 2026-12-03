@@ -9,6 +9,7 @@ interface Props {
   unread: number
   onTogglePause: () => void
   onCycle: () => void
+  onAllHands: () => void
   onResetView: () => void
   busy: boolean
   error: string | null
@@ -23,7 +24,7 @@ function Chip({ label, value, tone = 'cyan' }: { label: string; value: string | 
   )
 }
 
-export function Hud({ state, onPanel, onBoss, unread, onTogglePause, onCycle, onResetView, busy, error }: Props) {
+export function Hud({ state, onPanel, onBoss, unread, onTogglePause, onCycle, onAllHands, onResetView, busy, error }: Props) {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000)
@@ -75,6 +76,9 @@ export function Hud({ state, onPanel, onBoss, unread, onTogglePause, onCycle, on
           </button>
           <button className="btn btn-primary" onClick={onCycle} disabled={busy}>
             {busy ? 'RUNNING…' : 'RUN CYCLE'}
+          </button>
+          <button className="btn btn-warn" onClick={onAllHands} title="Dispatch every idle agent">
+            ALL HANDS
           </button>
           <button className="btn btn-ghost" onClick={onResetView} title="Reset camera">
             ⌖

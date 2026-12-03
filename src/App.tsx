@@ -20,6 +20,9 @@ export default function App() {
     if (hash === 'boss' || hash === 'intel' || hash === 'ops' || hash === 'crew' || hash === 'sys') {
       setPanel(hash as PanelTab)
     }
+    if (hash === 'allhands') {
+      void allHands()
+    }
   }, [])
 
   const notify = (msg: string) => {
@@ -37,6 +40,17 @@ export default function App() {
       notify(err instanceof Error ? err.message : 'cycle failed')
     } finally {
       setBusy(false)
+      refresh()
+    }
+  }
+
+  const allHands = async () => {
+    try {
+      const res = await api<{ ok: boolean; message: string }>('/api/cycle/all', {})
+      notify(res.message)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'dispatch failed')
+    } finally {
       refresh()
     }
   }
@@ -136,6 +150,7 @@ export default function App() {
         unread={state.worklogs.filter((w) => !w.read).length}
         onTogglePause={() => control(state.paused ? 'resume' : 'pause')}
         onCycle={() => runAgent()}
+        onAllHands={allHands}
         onResetView={() => setResetKey((n) => n + 1)}
         busy={busy}
         error={error}

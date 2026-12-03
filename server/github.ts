@@ -80,6 +80,29 @@ export async function publishFile(path: string, content: string, message: string
   return publishFiles([{ path, content }], message)
 }
 
+export async function listDir(dir: string): Promise<Array<{ name: string; size: number }>> {
+  if (!CONFIG.github.token) return []
+  try {
+    const res = await fetch(api(`/contents/${dir}?ref=${CONFIG.github.branch}`), { headers: headers() })
+    if (!res.ok) return []
+    const json = (await res.json()) as unknown
+    if (!Array.isArray(json)) return []
+    return (json as Array<{ name: string; size?: number }>).map((x) => ({ name: x.name, size: x.size || 0 }))
+  } catch {
+    return []
+  }
+}
+
+export async function fileExists(filePath: string): Promise<boolean> {
+  if (!CONFIG.github.token) return false
+  try {
+    const res = await fetch(api(`/contents/${filePath}?ref=${CONFIG.github.branch}`), { headers: headers() })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
 export async function recentCommits(limit = 8): Promise<Array<{ sha: string; message: string; url: string; at: number }>> {
   if (!CONFIG.github.token) return []
   try {

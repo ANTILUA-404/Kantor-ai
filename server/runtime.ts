@@ -14,7 +14,7 @@ import {
   type StrategyTrial,
 } from './research.ts'
 import { chat } from './llm.ts'
-import { publishFiles, type RepoFile } from './github.ts'
+import { fileExists, listDir, publishFiles, type RepoFile } from './github.ts'
 import { getSource } from './source.ts'
 import { addWorklog, getState, log, nextId, persist, publicState, updateAgent } from './store.ts'
 import type { AgentDef, Finding, Report, ScanResult } from './types.ts'
@@ -782,6 +782,46 @@ ${state.research.enabled.length ? state.research.enabled.map((s) => `- ${s}`).jo
 
 /* ----------------------------------------------------------------- publish */
 
+async function auditPublished(def: AgentDef): Promise<{ checked: number; missing: number }> {
+  const state = getState()
+  const remote = await listDir(CONFIG.github.reportsDir)
+  const remoteNames = new Set(remote.map((f) => f.name))
+  const indexOk = remoteNames.has('INDEX.md')
+  let checked = 0
+  let empty = 0
+  for (const file of remote) {
+    if (!file.name.endsWith('.md')) continue
+    checked += 1
+    if (file.size === 0) empty += 1
+  }
+
+  let unreadable = 0
+  for (const file of remote.filter((f) => f.name.endsWith('.md')).slice(0, 16)) {
+    const ok = await fileExists(`${CONFIG.github.reportsDir}/${file.name}`)
+    if (!ok) unreadable += 1
+  }
+
+  const live = state.reports.filter((r) => r.published && r.path).slice(0, 12)
+  let missing = 0
+  for (const report of live) {
+    const name = (report.path || '').split('/').pop() || ''
+    if (remoteNames.has(name)) continue
+    const ok = await fileExists(report.path as string)
+    if (ok) continue
+    missing += 1
+    report.published = false
+    log({ agentId: def.id, kind: 'error', level: 'warn', text: `audit: ${report.path} is missing on GitHub` })
+  }
+
+  log({
+    agentId: def.id,
+    kind: 'system',
+    level: empty || !indexOk ? 'warn' : 'info',
+    text: `remote audit · ${checked} file(s) · index ${indexOk ? 'ok' : 'missing'} · ${empty} empty · ${unreadable} unreadable`,
+  })
+  return { checked, missing }
+}
+
 async function runPublish(def: AgentDef): Promise<void> {
   const started = Date.now()
   const state = getState()
@@ -806,13 +846,24 @@ async function runPublish(def: AgentDef): Promise<void> {
   if (since < waitMs) {
     const minutes = Math.ceil((waitMs - since) / 60000)
     updateAgent(def.id, {
+      state: 'publishing',
+      task: 'Auditing published reports',
+      detail: `Next push window in ~${minutes}m · checking live report paths`,
+    })
+    const audit = await auditPublished(def)
+    updateAgent(def.id, {
       state: 'idle',
-      task: 'Publish slot not open yet',
-      detail: `Next push window in ~${minutes}m · ${state.reports.filter((r) => !r.published).length} report(s) queued`,
+      task: audit.missing ? `${audit.missing} report(s) missing on GitHub` : 'Release queue healthy',
+      detail: `audit: ${audit.checked} checked · next push window ~${minutes}m · ${state.reports.filter((r) => !r.published).length} queued`,
       cycles: (state.agents[def.id]?.cycles || 0) + 1,
       lastActionAt: Date.now(),
     })
-    log({ agentId: def.id, kind: 'system', level: 'info', text: `publish throttled · next window ~${minutes}m` })
+    log({
+      agentId: def.id,
+      kind: 'system',
+      level: audit.missing ? 'warn' : 'good',
+      text: `release audit · ${audit.checked} checked · ${audit.missing} missing · next push ~${minutes}m`,
+    })
     return
   }
 
@@ -916,15 +967,30 @@ Target: \`${TARGET_REPO}\` · reports: ${live.length}
 
 /* ------------------------------------------------------------------- cycle */
 
-export async function runCycle(forceAgentId?: string): Promise<{ ok: boolean; message: string }> {
-  const state = getState()
-  if (busy) return { ok: false, message: 'cycle already running' }
-  if (state.paused && !forceAgentId) return { ok: false, message: 'runtime paused' }
+const inFlight = new Set<string>()
+const agentNext: Record<string, number> = {}
+const MAX_CONCURRENT = Math.max(1, Number(process.env.AGENT_CONCURRENCY || 6))
 
-  busy = true
+function intervalFor(_def: AgentDef): number {
+  // Everyone runs on the same cadence; GHOST audits while its push window is shut.
+  return CONFIG.cycleMs
+}
+
+function nextDueAgent(): AgentDef {
+  const candidates = AGENTS.filter((a) => !inFlight.has(a.id))
+  if (!candidates.length) return AGENTS[0]
+  return [...candidates].sort((a, b) => (agentNext[a.id] || 0) - (agentNext[b.id] || 0))[0]
+}
+
+async function execute(def: AgentDef): Promise<{ ok: boolean; message: string }> {
+  if (inFlight.has(def.id)) return { ok: false, message: `${def.codename} already running` }
+  const state = getState()
+  inFlight.add(def.id)
+  busy = inFlight.size > 0
   lastCycleAt = Date.now()
+  agentNext[def.id] = Date.now() + intervalFor(def)
+
   try {
-    const def = pickAgent(forceAgentId)
     log({ agentId: def.id, kind: 'system', level: 'info', text: `shift start · ${def.role}` })
     if (def.id === 'ghost') await runPublish(def)
     else if (def.id === 'echo') await runResearch(def)
@@ -936,46 +1002,57 @@ export async function runCycle(forceAgentId?: string): Promise<{ ok: boolean; me
     return { ok: true, message: `${def.codename} cycle complete` }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    log({ agentId: forceAgentId || 'system', kind: 'error', level: 'error', text: `cycle crashed: ${msg.slice(0, 200)}` })
-    if (forceAgentId) updateAgent(forceAgentId, { state: 'blocked', detail: msg.slice(0, 240), task: 'Cycle failed' })
+    log({ agentId: def.id, kind: 'error', level: 'error', text: `cycle crashed: ${msg.slice(0, 200)}` })
+    updateAgent(def.id, { state: 'blocked', detail: msg.slice(0, 240), task: 'Cycle failed' })
     return { ok: false, message: msg }
   } finally {
-    busy = false
+    inFlight.delete(def.id)
+    busy = inFlight.size > 0
     persist()
   }
 }
 
-let watchdog: NodeJS.Timeout | null = null
-let loopRunning = false
-let nextRunAt = 0
+/** Manual: one specific agent, or whichever is due first. */
+export async function runCycle(forceAgentId?: string): Promise<{ ok: boolean; message: string }> {
+  const state = getState()
+  if (state.paused && !forceAgentId) return { ok: false, message: 'runtime paused' }
+  const def = forceAgentId ? agentDef(forceAgentId) : nextDueAgent()
+  if (!def) return { ok: false, message: 'no agent available' }
+  return execute(def)
+}
 
-/**
- * Self-scheduling loop: a crash, a 404, a dead provider or a slow LLM can never
- * stop the office. Every tick reschedules itself, and a watchdog revives the
- * loop if a tick is ever lost.
- */
-async function tick() {
-  if (loopRunning) return
-  loopRunning = true
-  try {
-    const s = getState()
-    if (!s.paused) await runCycle()
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    log({ agentId: 'system', kind: 'error', level: 'error', text: `tick failed, continuing: ${msg.slice(0, 180)}` })
-  } finally {
-    loopRunning = false
-    schedule(CONFIG.cycleMs)
+/** All hands: fire every idle agent, capped by AGENT_CONCURRENCY. */
+export function runAll(): { ok: boolean; message: string; started: number } {
+  const state = getState()
+  if (state.paused) return { ok: false, message: 'runtime paused', started: 0 }
+  const slots = Math.max(0, MAX_CONCURRENT - inFlight.size)
+  const queue = AGENTS.filter((a) => !inFlight.has(a.id)).slice(0, slots)
+  let started = 0
+  const workers = Array.from({ length: Math.min(MAX_CONCURRENT, queue.length) }, async () => {
+    while (queue.length) {
+      const def = queue.shift()
+      if (!def) break
+      started += 1
+      await execute(def)
+    }
+  })
+  void Promise.all(workers)
+  return { ok: true, message: `${started} agents dispatched`, started }
+}
+
+function dispatchDue() {
+  const state = getState()
+  if (state.paused) return
+  const now = Date.now()
+  for (const def of AGENTS) {
+    if (inFlight.size >= MAX_CONCURRENT) return
+    if (inFlight.has(def.id)) continue
+    if ((agentNext[def.id] || 0) > now) continue
+    void execute(def)
   }
 }
 
-function schedule(delayMs: number) {
-  if (timer) clearTimeout(timer)
-  nextRunAt = Date.now() + Math.max(4000, delayMs)
-  timer = setTimeout(() => {
-    void tick()
-  }, Math.max(4000, delayMs))
-}
+let watchdog: NodeJS.Timeout | null = null
 
 export function startRuntime() {
   if (timer) return
@@ -984,33 +1061,44 @@ export function startRuntime() {
     agentId: 'system',
     kind: 'system',
     level: 'good',
-    text: `ANTICOMPANY online · cycle ${Math.round(CONFIG.cycleMs / 1000)}s · source ${getSource().label}`,
+    text: `ANTICOMPANY online · every agent on its own clock · concurrency ${MAX_CONCURRENT} · source ${getSource().label}`,
   })
   if (!CONFIG.autorun) {
     state.paused = true
     log({ agentId: 'system', kind: 'system', level: 'warn', text: 'AGENT_AUTORUN=0 — runtime starts paused' })
   }
-  schedule(4000)
-  if (watchdog) clearInterval(watchdog)
+
+  AGENTS.forEach((def, index) => {
+    agentNext[def.id] = Date.now() + 2500 + index * 1800
+  })
+
+  timer = setInterval(dispatchDue, 4000)
   watchdog = setInterval(() => {
     const s = getState()
-    if (s.paused) return
-    if (loopRunning) return
-    if (Date.now() - lastCycleAt > CONFIG.cycleMs * 4 + 60_000) {
-      log({ agentId: 'system', kind: 'system', level: 'warn', text: 'watchdog: no cycle detected, restarting loop' })
-      schedule(1000)
+    if (s.paused || inFlight.size > 0) return
+    if (Date.now() - lastCycleAt > 6 * 60_000) {
+      log({ agentId: 'system', kind: 'system', level: 'warn', text: 'watchdog: all agents idle, resetting schedules' })
+      for (const def of AGENTS) agentNext[def.id] = Date.now()
     }
   }, 30_000)
   persist()
 }
 
 export function stopRuntime() {
-  if (timer) clearTimeout(timer)
+  if (timer) clearInterval(timer)
   if (watchdog) clearInterval(watchdog)
   timer = null
   watchdog = null
 }
 
 export function runtimeInfo() {
-  return { busy, lastCycleAt, cursor, nextRunAt, paused: getState().paused, snapshot: publicState() }
+  return {
+    busy,
+    lastCycleAt,
+    inFlight: [...inFlight],
+    concurrency: MAX_CONCURRENT,
+    nextRunAt: Math.min(...AGENTS.map((a) => agentNext[a.id] || 0)),
+    paused: getState().paused,
+    snapshot: publicState(),
+  }
 }

@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import express from 'express'
 import { CONFIG, TARGET_REPO } from './config.ts'
 import { loadState, getState, log, markWorklogRead, persist, publicState, resetState, updateAgent } from './store.ts'
-import { startRuntime, runCycle, runtimeInfo } from './runtime.ts'
+import { startRuntime, runAll, runCycle, runtimeInfo } from './runtime.ts'
 import { probe } from './llm.ts'
 import { recentCommits } from './github.ts'
 import { resetSource, getSource } from './source.ts'
@@ -45,6 +45,11 @@ app.get('/api/reports/:id', (req, res) => {
     return
   }
   res.json(report)
+})
+
+app.post('/api/cycle/all', (_req, res) => {
+  const result = runAll()
+  res.status(result.ok ? 200 : 409).json(result)
 })
 
 app.post('/api/cycle', async (req, res) => {
@@ -156,7 +161,7 @@ app.post('/api/commits/refresh', async (_req, res) => {
 
 app.get('/api/runtime', (_req, res) => {
   const info = runtimeInfo()
-  res.json({ busy: info.busy, lastCycleAt: info.lastCycleAt, cursor: info.cursor })
+  res.json({ busy: info.busy, lastCycleAt: info.lastCycleAt, inFlight: info.inFlight, concurrency: info.concurrency, nextRunAt: info.nextRunAt })
 })
 
 const dist = path.join(process.cwd(), 'dist')
