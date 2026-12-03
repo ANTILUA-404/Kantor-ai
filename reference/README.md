@@ -88,6 +88,13 @@ Remaining gaps: `WebSocket` (needs a real event object), `lfs`/`lune`
 (Lune-specific, irrelevant to Roblox). 31 datatypes are provided by the harness
 datatype layer, not `E.*`, so they are not runtime gaps.
 
-**Verification:** `bin/luau-compile --only-parse envlog.luau` → OK;
-`git diff` = +39 lines, additive only. Runtime behaviour was **not** exercised
-(no harness run in this session), so treat it as parse-verified, not behaviour-verified.
+**Verification (parse + runtime):**
+
+1. `bin/luau-compile --only-parse envlog.luau` → OK.
+2. `git diff` = +39 lines, additive only.
+3. Differential harness run on `Luraph/9cfd0d1d7470941b.lua`
+   (`cli.py --engine 14.7 --timeout 60`), baseline vs patched:
+   **byte-identical output** (`print("hi")`), same `run status: finished`.
+
+That proves the stubs do not break this sample. It does **not** prove every
+executor path is correct — coverage is one sample, not the corpus.
