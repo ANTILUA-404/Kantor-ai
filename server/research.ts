@@ -3,6 +3,8 @@ import path from 'node:path'
 import { CONFIG } from './config.ts'
 import { deobfuscate, type StrategyFlags } from './deobf.ts'
 import { recoveryMetrics, summariseRecovery, type RecoveryScore } from './recovery.ts'
+import { getSource } from './source.ts'
+import type { FileMeta } from './types.ts'
 
 export interface FamilyScore {
   family: string
@@ -62,21 +64,40 @@ export function flagsForEnabled(enabled: string[]): StrategyFlags {
   }
 }
 
-export function corpusRoot(): string | null {
+export interface CorpusRef {
+  kind: 'local' | 'remote'
+  label: string
+  root?: string
+}
+
+/**
+ * The lab must work in both modes: on a workstation it reads the corpus from
+ * disk, in the cloud (Railway) the same corpus is read from the target repo via
+ * the GitHub source. Returning null here is what used to leave ECHO BLOCKED.
+ */
+export function resolveCorpus(): CorpusRef | null {
   const candidates = [
     CONFIG.corpusPath,
     CONFIG.localProjectPath ? path.join(CONFIG.localProjectPath, '_recovery', 'corpus_min') : '',
     CONFIG.localProjectPath ? path.join(CONFIG.localProjectPath, 'corpus_min') : '',
   ].filter(Boolean)
   for (const candidate of candidates) {
-    if (fs.existsSync(candidate)) return candidate
+    if (fs.existsSync(candidate)) {
+      return { kind: 'local', label: `local:${candidate}`, root: candidate }
+    }
+  }
+  const source = getSource()
+  if (source.mode === 'github') {
+    return { kind: 'remote', label: `${source.label}:_recovery/corpus_min` }
   }
   return null
 }
 
-export function collectSamples(perFamily = 2, maxFiles = 40): Sample[] {
-  const root = corpusRoot()
-  if (!root) return []
+export function corpusRoot(): string | null {
+  return resolveCorpus()?.root ?? null
+}
+
+function localSamples(root: string, perFamily: number, maxFiles: number): Sample[] {
   const out: Sample[] = []
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
     if (!entry.isDirectory() || out.length >= maxFiles) continue
@@ -93,6 +114,51 @@ export function collectSamples(perFamily = 2, maxFiles = 40): Sample[] {
     }
   }
   return out
+}
+
+/** Read corpus samples from the target repo, smallest files first per family. */
+async function remoteSamples(perFamily: number, maxFiles: number): Promise<Sample[]> {
+  const source = getSource()
+  const files = (await source.listCodeFiles()).filter((f) =>
+    /(?:^|\/)corpus_min\/[^/]+\/[^/]+\.(?:lua|luau)$/i.test(f.path),
+  )
+  if (!files.length) return []
+
+  const byFamily = new Map<string, FileMeta[]>()
+  for (const file of files) {
+    const parts = file.path.split('/')
+    const family = parts[parts.length - 2]
+    const list = byFamily.get(family) || []
+    list.push(file)
+    byFamily.set(family, list)
+  }
+
+  const out: Sample[] = []
+  for (const family of [...byFamily.keys()].sort()) {
+    if (out.length >= maxFiles) break
+    const picks = byFamily
+      .get(family)!
+      .sort((a, b) => a.size - b.size)
+      .slice(0, perFamily)
+    for (const file of picks) {
+      if (out.length >= maxFiles) break
+      try {
+        const src = await source.readFile(file.path)
+        if (!src || src.length > CONFIG.maxFileBytes) continue
+        out.push({ file: `${family}/${file.path.split('/').pop()}`, family, src })
+      } catch {
+        /* one unreadable sample must not sink the whole benchmark */
+      }
+    }
+  }
+  return out
+}
+
+export async function collectSamples(perFamily = 2, maxFiles = 40): Promise<Sample[]> {
+  const corpus = resolveCorpus()
+  if (!corpus) return []
+  if (corpus.kind === 'local' && corpus.root) return localSamples(corpus.root, perFamily, maxFiles)
+  return remoteSamples(perFamily, maxFiles)
 }
 
 function count(src: string, re: RegExp): number {

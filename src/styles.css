@@ -1776,3 +1776,27 @@ select {
 .lab-num.lime {
   color: var(--lime);
 }
+
+.lab-corpus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 8px;
+  font-size: 8px;
+  color: var(--dim);
+}
+
+.lab-corpus span {
+  letter-spacing: 0.16em;
+  color: var(--dim);
+}
+
+.lab-corpus code {
+  padding: 2px 6px;
+  color: #8fd8e8;
+  background: rgba(34, 211, 238, 0.06);
+  border: 1px solid rgba(34, 211, 238, 0.15);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

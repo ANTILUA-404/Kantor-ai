@@ -134,6 +134,7 @@ export interface Coverage {
 
 export interface ResearchState {
   enabled: string[]
+  corpus: string
   lastBenchmark: import('./research.ts').Benchmark | null
   lastClassifier: import('./research.ts').ClassifierResult | null
   lastRecovery: import('./recovery.ts').RecoveryScore | null

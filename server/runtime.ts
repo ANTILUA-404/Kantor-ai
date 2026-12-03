@@ -8,7 +8,7 @@ import {
   benchmark,
   classify,
   collectSamples,
-  corpusRoot,
+  resolveCorpus,
   flagsForEnabled,
   trialStrategies,
   type StrategyTrial,
@@ -552,27 +552,36 @@ async function runResearch(def: AgentDef): Promise<void> {
   const started = Date.now()
   const state = getState()
   const model = agentModel(def.id)
-  const root = corpusRoot()
+  const corpus = resolveCorpus()
 
-  if (!root) {
+  if (!corpus) {
     updateAgent(def.id, {
       state: 'blocked',
-      task: 'Corpus not found',
-      detail: 'Set CORPUS_PATH or LOCAL_PROJECT_PATH so the lab has samples',
+      task: 'Corpus unreachable',
+      detail: `No local corpus and source is "${getSource().mode}" — set CORPUS_PATH, or point TARGET_REPO at the repo that holds _recovery/corpus_min`,
       cycles: (state.agents[def.id]?.cycles || 0) + 1,
       lastActionAt: Date.now(),
     })
-    log({ agentId: def.id, kind: 'error', level: 'warn', text: 'research skipped: corpus not found' })
+    log({ agentId: def.id, kind: 'error', level: 'warn', text: 'research skipped: no corpus (local or remote)' })
     return
   }
 
-  updateAgent(def.id, { state: 'working', task: 'Benchmarking corpus', detail: root })
-  log({ agentId: def.id, kind: 'system', level: 'info', text: `lab run · corpus ${root}` })
+  state.research.corpus = corpus.label
+  updateAgent(def.id, {
+    state: 'working',
+    task: corpus.kind === 'remote' ? 'Fetching corpus from repo' : 'Benchmarking corpus',
+    detail: corpus.label,
+  })
+  log({ agentId: def.id, kind: 'system', level: 'info', text: `lab run · corpus ${corpus.label}` })
 
-  const samples = collectSamples(2, 36)
+  const samples = await collectSamples(2, 36)
   if (!samples.length) {
-    updateAgent(def.id, { state: 'idle', task: 'No usable samples', detail: root })
-    log({ agentId: def.id, kind: 'error', level: 'warn', text: 'research: no samples under size cap' })
+    updateAgent(def.id, {
+      state: 'idle',
+      task: 'No usable samples',
+      detail: `${corpus.label} · no .lua/.luau under the size cap`,
+    })
+    log({ agentId: def.id, kind: 'error', level: 'warn', text: `research: no samples from ${corpus.label}` })
     return
   }
 
@@ -674,7 +683,7 @@ Each 2-4 bullets/sentences. Propose ONE concrete engine change that could raise 
     markdown: `# RESEARCH NOTE — ${def.codename}
 
 > **ANTICOMPANY** · research division of ANTILUA
-> Target corpus: \`${root}\`
+> Target corpus: \`${corpus.label}\`
 > Model: \`${model.provider}/${model.model}\` · Engine: \`${engine}\` · Tokens: ${tokens}
 > Time: ${fmtTime(at)} · Samples: ${baseline.files} · Runtime: ${baseline.ms}ms
 
@@ -738,6 +747,7 @@ ${state.research.enabled.length ? state.research.enabled.map((s) => `- ${s}`).jo
 
   state.research = {
     enabled: state.research.enabled,
+    corpus: corpus.label,
     lastBenchmark: baseline,
     lastClassifier: classifier,
     lastRecovery: baseline.recovery,

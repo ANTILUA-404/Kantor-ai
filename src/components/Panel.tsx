@@ -443,6 +443,12 @@ export function Panel({
                     ))}
                   </div>
                 )}
+                {!!state.research.corpus && (
+                  <div className="lab-corpus">
+                    <span>CORPUS</span>
+                    <code>{state.research.corpus}</code>
+                  </div>
+                )}
                 {!!state.research.notes.length && (
                   <div className="lab-notes">
                     {state.research.notes.slice(0, 3).map((n) => (

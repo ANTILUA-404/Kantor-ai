@@ -89,6 +89,18 @@ jumlah signal, string yang dipulihkan, artifact, model, durasi, token.
 
 ## Riset & belajar (lab ECHO)
 
+**Sumber korpus** ditentukan otomatis (`server/research.ts:resolveCorpus`):
+
+1. `CORPUS_PATH` kalau di-set;
+2. `LOCAL_PROJECT_PATH/_recovery/corpus_min` kalau ada di disk;
+3. kalau tidak ada disk (Railway/container), dibaca dari repo target lewat
+   GitHub API — `_recovery/corpus_min/<family>/*.lua`, file terkecil per family.
+
+Dulu langkah 3 tidak ada, jadi di Railway ECHO langsung `BLOCKED — Corpus not
+found` dan tidak pernah menghasilkan laporan. Sekarang kedua mode menghasilkan
+benchmark yang sama (29 sample, 119 string, coverage 16.6%).
+
+
 ECHO tidak sekadar scan — dia mengukur engine-nya sendiri:
 
 1. **Benchmark korpus** — 29 sample / 15 family, hitung string yang dipulihkan

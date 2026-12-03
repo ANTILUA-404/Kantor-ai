@@ -110,6 +110,7 @@ export interface OfficeState {
   worklogs: Worklog[]
   research: {
     enabled: string[]
+    corpus: string
     lastBenchmark: null | {
       at: number
       files: number
