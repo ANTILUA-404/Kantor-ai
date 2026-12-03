@@ -1154,7 +1154,13 @@ async function runPublish(def: AgentDef): Promise<void> {
   await publishEngineProposal(def)
   const pending = state.reports
     .filter((r) => !r.published)
-    .sort((a, b) => (b.decoded || 0) - (a.decoded || 0) || a.at - b.at)
+    .sort((a, b) => {
+      // A report carrying patterns is the handoff the engine team needs; it
+      // must not lose the slot to a research note with a bigger string count.
+      const pa = a.artifacts.some((x) => x.startsWith('patterns/')) ? 1 : 0
+      const pb = b.artifacts.some((x) => x.startsWith('patterns/')) ? 1 : 0
+      return pb - pa || (b.decoded || 0) - (a.decoded || 0) || a.at - b.at
+    })
     .slice(0, 1)
   if (!pending.length) {
     updateAgent(def.id, {

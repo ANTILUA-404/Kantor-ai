@@ -64,7 +64,9 @@ struktur.
 
 Record dipublikasikan ke repo target sebagai `patterns/<family>/*.json` dan
 `patterns/INDEX.md` — inilah "materi riset penuh" yang bisa langsung dipakai
-buat upgrade deobfuscator.
+buat upgrade deobfuscator. Report yang membawa pattern selalu diprioritaskan
+saat jendela publish, supaya tidak kalah dari research note yang kebetulan punya
+hitungan string lebih besar.
 
 ### 3. Engine handoff — riset jadi PR
 
