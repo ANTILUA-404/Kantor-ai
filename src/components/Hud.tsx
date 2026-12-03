@@ -42,7 +42,7 @@ export function Hud({ state, onPanel, onBoss, unread, onTogglePause, onCycle, on
         <div className="brand-mark">
           <span className="brand-name">ANTICOMPANY</span>
           <div className="brand-sub">
-            ANTILUA · DEOBF DIVISION · LEVEL −3 ·{' '}
+            ANTILUA · DEOBFUSCATION LAB · LEVEL −3 ·{' '}
             <span className={state.paused ? 'paused' : 'live'}>{state.paused ? 'PAUSED' : 'LIVE'}</span>
           </div>
         </div>

@@ -314,6 +314,31 @@ function EngineTab({ state }: { state: PublicState }) {
       </div>
 
       <div className="engine-card">
+        <h4>PATTERN LIBRARY · FOR THE ENGINE TEAM</h4>
+        {(state.patterns?.families || []).length ? (
+          <div className="pat-list">
+            {state.patterns.families.slice(0, 8).map((f) => (
+              <div key={f.family} className="pat-row">
+                <span className="pat-name">{f.family}</span>
+                <span className={`pat-level lv-${f.best}`}>{f.best}</span>
+                <span className="pat-meta">
+                  {f.recovered}/{f.samples} recovered · score {f.score}
+                </span>
+                <span className="pat-methods">{f.methods.slice(0, 3).join(' · ') || '—'}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="engine-note">Belum ada pattern. Jalankan shift analis untuk mengisi library.</p>
+        )}
+        <p className="engine-note">
+          Tiap record berisi metode decode, lokasi opcode table, jumlah handler, dan satu langkah konkret
+          untuk engine. Dipublikasikan sebagai <code>patterns/&lt;family&gt;/*.json</code> +{' '}
+          <code>patterns/INDEX.md</code>.
+        </p>
+      </div>
+
+      <div className="engine-card">
         <h4>ENGINE REPOSITORY</h4>
         {proposal ? (
           <div className="engine-pr">
@@ -394,8 +419,8 @@ export function Panel({
       <div className="panel" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="panel-title">
-            <span className="panel-kicker">ANTICOMPANY · MISSION CONTROL</span>
-            <h2>UNDERGROUND OPS</h2>
+            <span className="panel-kicker">ANTICOMPANY · RECOVERY OPERATIONS</span>
+            <h2>DEOBFUSCATION LAB</h2>
           </div>
           <nav className="tabs">
             {(['crew', 'boss', 'intel', 'ops', 'engine', 'sys'] as Tab[]).map((t) => (

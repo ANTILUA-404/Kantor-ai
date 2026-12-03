@@ -179,6 +179,21 @@ export interface IrSummary {
   updatedAt: number | null
 }
 
+export interface PatternFamily {
+  family: string
+  samples: number
+  recovered: number
+  best: string
+  score: number
+  methods: string[]
+}
+
+export interface PatternSummary {
+  total: number
+  families: PatternFamily[]
+  updatedAt: number | null
+}
+
 export interface OfficeState {
   bootedAt: number
   engineVersion: string
@@ -189,6 +204,7 @@ export interface OfficeState {
   worklogs: Worklog[]
   research: ResearchState
   ir: IrSummary
+  patterns: PatternSummary
   commits: CommitInfo[]
   activity: ActivityItem[]
   coverage: Coverage

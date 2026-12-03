@@ -1016,3 +1016,37 @@ body {
   letter-spacing: 0.06em;
   box-shadow: var(--shadow);
 }
+
+.pat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pat-row {
+  display: grid;
+  grid-template-columns: 110px 74px 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 8px;
+  border-left: 2px solid rgba(126, 178, 204, 0.2);
+  background: rgba(255, 255, 255, 0.018);
+  font-family: var(--mono);
+  font-size: 8.5px;
+}
+
+.pat-name { color: var(--muted); }
+
+.pat-level {
+  font-size: 7px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.pat-level.lv-strings { color: var(--cyan); }
+.pat-level.lv-structural { color: var(--amber); }
+.pat-level.lv-candidate { color: var(--lime); }
+
+.pat-meta { color: var(--dim); }
+.pat-methods { color: #7f9cac; font-size: 7.5px; }

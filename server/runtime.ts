@@ -18,6 +18,7 @@ import { chat } from './llm.ts'
 import { fileExists, listDir, openPullRequest, publishFiles, type RepoFile } from './github.ts'
 import { buildProposal, engineFiles, engineHash, verifyProposal } from './engine.ts'
 import { analyzeStructure, summariseIr, type IrReport } from './ir.ts'
+import { extractPattern, patternArtifacts, type PatternRecord } from './patterns.ts'
 import { getSource } from './source.ts'
 import { addWorklog, getState, log, nextId, persist, publicState, updateAgent } from './store.ts'
 import type { AgentDef, Finding, Report, ScanResult } from './types.ts'
@@ -35,7 +36,7 @@ const ROLE_EXTS: Record<string, string[]> = {
   ghost: [],
 }
 
-const ARTIFACT_MAX_FILES = 18
+const ARTIFACT_MAX_FILES = 24
 const ARTIFACT_MAX_BYTES = 450_000
 const ARTIFACT_MAX_SINGLE = 120_000
 
@@ -136,7 +137,12 @@ function collectIrArtifacts(reportId: string, reports: IrReport[]): RepoFile[] {
   return files
 }
 
-function collectArtifacts(results: DeobfResult[], reportId: string, irs: IrReport[] = []): RepoFile[] {
+function collectArtifacts(
+  results: DeobfResult[],
+  reportId: string,
+  irs: IrReport[] = [],
+  patterns: PatternRecord[] = [],
+): RepoFile[] {
   const files: RepoFile[] = []
   let bytes = 0
   const push = (artifact: RepoFile) => {
@@ -148,6 +154,9 @@ function collectArtifacts(results: DeobfResult[], reportId: string, irs: IrRepor
     return true
   }
 
+  for (const artifact of patternArtifacts(patterns)) {
+    if (!push(artifact)) return files
+  }
   for (const artifact of collectIrArtifacts(reportId, irs)) {
     if (!push(artifact)) return files
   }
@@ -217,6 +226,7 @@ async function runAnalysis(def: AgentDef): Promise<void> {
   const scans: ScanResult[] = []
   const deobfs: DeobfResult[] = []
   const irs: IrReport[] = []
+  const patterns: PatternRecord[] = []
 
   for (const file of batch) {
     try {
@@ -235,7 +245,11 @@ async function runAnalysis(def: AgentDef): Promise<void> {
           strategies: flagsForEnabled(state.research.enabled),
         })
         if (deobf.recovered.length || deobf.payloads.length) deobfs.push(deobf)
-        if (/\.(lua|luau)$/i.test(file.path)) irs.push(analyzeStructure(file.path, content, deobf))
+        if (/\.(lua|luau)$/i.test(file.path)) {
+          const ir = analyzeStructure(file.path, content, deobf)
+          irs.push(ir)
+          patterns.push(extractPattern(file.path, content, deobf, ir))
+        }
       }
     } catch (err) {
       log({
@@ -260,6 +274,32 @@ async function runAnalysis(def: AgentDef): Promise<void> {
       verified: Math.max(prev.verified, irSummary.verified),
       avgFeasibility: Math.max(prev.avgFeasibility, irSummary.avgFeasibility),
       families: [...new Set([...(prev.families || []), ...irSummary.families])].slice(0, 12),
+      updatedAt: Date.now(),
+    }
+  }
+
+  if (patterns.length) {
+    const merged = new Map((state.patterns?.families || []).map((f) => [f.family, { ...f }]))
+    const rank: Record<string, number> = { none: 0, strings: 1, structural: 2, candidate: 3 }
+    for (const pattern of patterns) {
+      const current = merged.get(pattern.family) || {
+        family: pattern.family,
+        samples: 0,
+        recovered: 0,
+        best: 'none',
+        score: 0,
+        methods: [],
+      }
+      current.samples += 1
+      if (pattern.strings.total > 0) current.recovered += 1
+      if (rank[pattern.recovery.level] > rank[current.best]) current.best = pattern.recovery.level
+      current.score = Math.max(current.score, pattern.recovery.score)
+      current.methods = [...new Set([...current.methods, ...Object.keys(pattern.strings.methods)])].slice(0, 8)
+      merged.set(pattern.family, current)
+    }
+    state.patterns = {
+      total: (state.patterns?.total || 0) + patterns.length,
+      families: [...merged.values()].sort((a, b) => b.score - a.score).slice(0, 24),
       updatedAt: Date.now(),
     }
   }
@@ -341,8 +381,20 @@ Write exactly:
 
   const reportAt = Date.now()
   const reportId = `intel-${new Date(reportAt).toISOString().slice(0, 10).replace(/-/g, '')}-${reportAt.toString(36).slice(-5)}`
-  const artifacts = collectArtifacts(deobfs, reportId, irs)
-  const report = buildReport(def, scans, deobfs, irs, body, engine, tokens, model, reportId, artifacts.map((a) => a.path))
+  const artifacts = collectArtifacts(deobfs, reportId, irs, patterns)
+  const report = buildReport(
+    def,
+    scans,
+    deobfs,
+    irs,
+    patterns,
+    body,
+    engine,
+    tokens,
+    model,
+    reportId,
+    artifacts.map((a) => a.path),
+  )
   saveReport(report)
   if (artifacts.length) saveArtifacts(report.id, artifacts)
 
@@ -396,6 +448,7 @@ function buildReport(
   scans: ScanResult[],
   deobfs: DeobfResult[],
   irs: IrReport[],
+  patterns: PatternRecord[],
   body: string,
   engine: Report['engine'],
   tokens: number,
@@ -482,6 +535,21 @@ ${irRows || '| — | — | — | — | — | — | — | — |'}
 Rebuilt output is checked with a block-balance verifier (server/ir.ts, verifyLua): a
 score below 100 means the reconstruction still has unresolved structure, and it is
 reported as such instead of being called recovered source.
+
+## Patterns for the engine
+
+| File | Family | Level | Score | Engine hint |
+| --- | --- | --- | ---: | --- |
+${
+  patterns
+    .slice()
+    .sort((a, b) => b.recovery.score - a.recovery.score)
+    .slice(0, 8)
+    .map((p) => `| \`${p.file}\` | ${p.family} | ${p.recovery.level} | ${p.recovery.score} | ${p.engineHint.replace(/\|/g, '\\|')} |`)
+    .join('\n') || '| — | — | — | — | No patterns in this batch. |'
+}
+
+Machine-readable records: \`patterns/<family>/*.json\` in this commit.
 
 ## Artifacts
 

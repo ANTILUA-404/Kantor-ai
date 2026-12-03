@@ -110,6 +110,7 @@ export interface OfficeState {
   reports: Report[]
   worklogs: Worklog[]
   ir: IrSummary
+  patterns: PatternSummary
   research: {
     enabled: string[]
     corpus: string
@@ -187,6 +188,12 @@ export interface IrSummary {
   verified: number
   avgFeasibility: number
   families: string[]
+  updatedAt: number | null
+}
+
+export interface PatternSummary {
+  total: number
+  families: Array<{ family: string; samples: number; recovered: number; best: string; score: number; methods: string[] }>
   updatedAt: number | null
 }
 

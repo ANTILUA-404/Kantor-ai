@@ -33,6 +33,44 @@ recovered/<nama-file>/
 Artifact ini ikut di-commit ke repo target bersama report-nya — satu commit
 per publish, bukan commit terpisah-pisah.
 
+## Tiga pilar ANTICOMPANY
+
+Kantor ini bukan tim aplikasi umum. Produknya satu: repo
+`ANTILUA-404/ANTILUA-DEOBFUSCATOR`. Semua kerja dibagi tiga pilar.
+
+### 1. Recovery — sample jadi bahan terbuka
+
+Tiap sample diukur dengan level yang bisa diaudit:
+
+| Level | Arti |
+| --- | --- |
+| `none` | tidak ada lever statis |
+| `strings` | plaintext/identifier berhasil dipulihkan |
+| `structural` | VM terdeteksi: dispatch + opcode table + handler terpetakan |
+| `candidate` | hasil rebuild lolos verifikasi struktur |
+
+`candidate` **bukan** klaim 1:1 — korpus tidak menyediakan source asli untuk
+di-diff. Yang bisa dibuktikan: literal coverage, handler coverage, dan verifikasi
+struktur.
+
+### 2. Pattern — pengetahuan yang bisa dipakai engineer
+
+`server/patterns.ts` mengubah tiap sample jadi record mesin:
+
+- metode decode + bukti per baris,
+- lokasi opcode table (entri, min..max),
+- jumlah handler + coverage,
+- satu **engine hint** konkret: langkah berikutnya untuk engine.
+
+Record dipublikasikan ke repo target sebagai `patterns/<family>/*.json` dan
+`patterns/INDEX.md` — inilah "materi riset penuh" yang bisa langsung dipakai
+buat upgrade deobfuscator.
+
+### 3. Engine handoff — riset jadi PR
+
+ECHO memverifikasi patch (unit test + benchmark + py_compile), GHOST membuka /
+memperbarui PR ke repo engine. Tidak ada push langsung ke `main`.
+
 ## Engine v3 — IR / VM analysis
 
 Analisis tidak lagi berhenti di "string mana yang kebaca". Tiap file Lua sekarang
