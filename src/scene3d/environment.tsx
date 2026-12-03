@@ -186,7 +186,7 @@ export function Bunker({
       <Crate position={[-12.1, -7.4]} rotation={0.4} />
       <Crate position={[-11.1, -8.2]} rotation={-0.2} scale={0.8} />
       <Crate position={[12.0, 6.6]} rotation={1.1} scale={0.9} />
-      <VendingMachine position={[-12.0, 8.5]} rotation={0.1} />
+      <VendingMachine position={[-12.0, 8.5]} rotation={2.19} />
       <WarningStrip position={[0, -6.9]} width={4.5} />
       <WarningStrip position={[-6.5, 6.2]} rotation={0.5} width={3} />
       <WarningStrip position={[6.4, 6.2]} rotation={-0.5} width={3} />

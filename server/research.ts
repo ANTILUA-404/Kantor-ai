@@ -2,12 +2,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CONFIG } from './config.ts'
 import { deobfuscate, type StrategyFlags } from './deobf.ts'
+import { recoveryMetrics, summariseRecovery, type RecoveryScore } from './recovery.ts'
 
 export interface FamilyScore {
   family: string
   files: number
   strings: number
   zeroFiles: number
+  coverage: number | null
+  rebuilt: number
 }
 
 export interface Benchmark {
@@ -16,6 +19,7 @@ export interface Benchmark {
   totalStrings: number
   ms: number
   families: FamilyScore[]
+  recovery: RecoveryScore
 }
 
 export interface StrategyTrial {
@@ -134,16 +138,43 @@ export function features(src: string): number[] {
 export function benchmark(samples: Sample[], flags: StrategyFlags = {}): Benchmark {
   const started = Date.now()
   const perFamily = new Map<string, FamilyScore>()
+  const coverage = new Map<string, { sum: number; files: number }>()
+  const metrics = []
   let totalStrings = 0
 
   for (const sample of samples) {
     const res = deobfuscate(sample.file, sample.src, { strategies: flags })
-    const score = perFamily.get(sample.family) || { family: sample.family, files: 0, strings: 0, zeroFiles: 0 }
+    const metric = recoveryMetrics(sample.file, sample.src, res)
+    metric.family = sample.family
+    metrics.push(metric)
+
+    const score = perFamily.get(sample.family) || {
+      family: sample.family,
+      files: 0,
+      strings: 0,
+      zeroFiles: 0,
+      coverage: null,
+      rebuilt: 0,
+    }
     score.files += 1
     score.strings += res.recovered.length
     if (!res.recovered.length) score.zeroFiles += 1
+    if (res.changed) score.rebuilt += 1
     perFamily.set(sample.family, score)
+
+    const agg = coverage.get(sample.family) || { sum: 0, files: 0 }
+    if (metric.coverage !== null) {
+      agg.sum += metric.coverage
+      agg.files += 1
+    }
+    coverage.set(sample.family, agg)
+
     totalStrings += res.recovered.length
+  }
+
+  for (const [family, agg] of coverage) {
+    const score = perFamily.get(family)
+    if (score) score.coverage = agg.files ? Math.round((agg.sum / agg.files) * 10) / 10 : null
   }
 
   return {
@@ -152,6 +183,7 @@ export function benchmark(samples: Sample[], flags: StrategyFlags = {}): Benchma
     totalStrings,
     ms: Date.now() - started,
     families: [...perFamily.values()].sort((a, b) => b.strings - a.strings),
+    recovery: summariseRecovery(metrics),
   }
 }
 

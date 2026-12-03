@@ -136,6 +136,7 @@ export interface ResearchState {
   enabled: string[]
   lastBenchmark: import('./research.ts').Benchmark | null
   lastClassifier: import('./research.ts').ClassifierResult | null
+  lastRecovery: import('./recovery.ts').RecoveryScore | null
   trials: import('./research.ts').StrategyTrial[]
   model: import('./research.ts').ResearchModel | null
   notes: string[]

@@ -32,7 +32,7 @@ export function initialState(): OfficeState {
     findings: [],
     reports: [],
     worklogs: [],
-    research: { enabled: [], lastBenchmark: null, lastClassifier: null, trials: [], model: null, notes: [] },
+    research: { enabled: [], lastBenchmark: null, lastClassifier: null, lastRecovery: null, trials: [], model: null, notes: [] },
     commits: [],
     activity: [
       {

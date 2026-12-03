@@ -417,6 +417,12 @@ export function Panel({
                     <span className="boss-cap">CLASSIFIER ACC</span>
                   </div>
                   <div className="lab-stat">
+                    <span className="lab-num lime">
+                      {state.research.lastRecovery?.overallCoverage ?? 0}%
+                    </span>
+                    <span className="boss-cap">RECOVERY</span>
+                  </div>
+                  <div className="lab-stat">
                     <span className="lab-num">{state.research.enabled.length}</span>
                     <span className="boss-cap">STRATEGI AKTIF</span>
                   </div>

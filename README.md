@@ -17,6 +17,7 @@ Engine deobf statis di `server/deobf.ts` — tidak mengeksekusi sample:
 | Escape table (`\ddd`, `\xNN`) | `__index`, `setfenv`, pesan error VM |
 | Blind repeating-key XOR | string table yang kunci & ciphertext-nya terpisah |
 | UTF-16LE hex table | string table Luraph (`LPH|6C006F...`) |
+| Fragment assembly | `st + ri + ng` → `string`, `ton + umb + er` → `tonumber` |
 | base64 / hex / zlib payload | blob yang bisa di-inflate |
 | Rebuild | `recovered/.../rebuilt.lua` dengan literal sudah didekode |
 
@@ -43,6 +44,8 @@ per publish, bukan commit terpisah-pisah.
 - **Watchdog**: kalau tidak ada cycle selama ±4 interval, loop di-restart otomatis.
 - **LRU rescan**: setelah semua file pernah dianalisis, batch berikutnya diambil
   dari file yang paling lama tidak disentuh — bukan mengulang 6 file pertama.
+- **Meja/kursi/monitor** di scene 3D sudah dibetulkan: monitor menghadap operator,
+  keyboard di sisi operator, kursi di belakang — bukan kebalik lagi.
 
 ## Karyawan
 
@@ -80,9 +83,31 @@ Hasil run pertama vs kedua (fitur `locals`, `functions`, `concat`, `hexConst`,
 | 1 | 51.7% | fitur dasar |
 | 2 | **58.6%** (+6.9pp) | fitur diskriminatif baru |
 
+Fragment assembly menaikkan hasil korpus: **PSU 21 → 35 string**, **MoonSec
+6 → 12**, total **99 → 119**, plus 20 identifier yang direkonstruksi
+(`string`, `table`, `math`, `tonumber`, `select`, `unpack`).
+
+### Recovery scorecard (jujur, bukan klaim)
+
+`server/recovery.ts` mengukur **literal coverage**: berapa persen literal
+terenkode yang benar-benar didekode, plus berapa file yang berhasil di-rebuild.
+
+| Family | Coverage | Family | Coverage |
+| --- | ---: | --- | ---: |
+| 77fuscator | 100% | PSU | 13.4% |
+| LuaObfuscator | 46.2% | MoonSec | 10.9% |
+| wYnFuscate | 33.3% | LPS | 1.6% |
+| MoonVeil | 31.3% | Boronide / Hercules / IronBrew / SynapseXen | n/a (tanpa literal) |
+| Prometheus | 21.5% | **Overall** | **16.6%** |
+
+**1:1 terhadap source asli tidak diklaim.** Korpus cuma menyediakan file
+terobfuscate, jadi tidak ada ground truth untuk di-diff. Yang bisa dibuktikan
+dan difalsifikasi adalah coverage literal + rebuild yang lolos sanity check.
+Untuk family VM (Boronide, Hercules, IronBrew, SynapseXen) string-nya dibangun
+runtime dari opcode table — butuh ekstraksi opcode, bukan decoder string.
+
 Strategi XOR/ADD-SUB/reverse: **flat** di 15 family — hasil negatif yang
-disimpan, bukan disembunyikan. Gap yang tersisa (Boronide, Hercules, IronBrew,
-SynapseXen) butuh ekstraksi opcode table, bukan another XOR sweep.
+disimpan, bukan disembunyikan.
 
 Reproduksi: `npm run bench` dan `npm run test:deobf <folder>`.
 

@@ -1693,7 +1693,7 @@ select {
 
 .lab-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 10px;
   margin: 6px 0 10px;
 }
@@ -1771,4 +1771,8 @@ select {
   .lab-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+
+.lab-num.lime {
+  color: var(--lime);
 }

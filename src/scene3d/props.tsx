@@ -92,14 +92,14 @@ export function Desk({ station, color }: { station: Station; color: string }) {
       {/* top */}
       <RBox position={[0, 0.8, 0]} size={[2.5, 0.08, 1.05]} color="#26313f" metalness={0.5} roughness={0.4} />
       <RBox position={[0, 0.755, 0]} size={[2.42, 0.04, 0.98]} color="#131b26" />
-      <Neon position={[0, 0.795, 0.53]} size={[2.44, 0.015, 0.015]} color={color} opacity={0.85} />
+      <Neon position={[0, 0.795, -0.53]} size={[2.44, 0.015, 0.015]} color={color} opacity={0.85} />
       {/* legs */}
       <RBox position={[-1.12, 0.4, 0]} size={[0.08, 0.8, 0.9]} color="#1a2130" />
       <RBox position={[1.12, 0.4, 0]} size={[0.08, 0.8, 0.9]} color="#1a2130" />
       <RBox position={[0, 0.16, 0]} size={[2.1, 0.06, 0.1]} color="#1a2130" />
       {/* monitors */}
       {[-0.62, 0.62].map((x, i) => (
-        <group key={x} position={[x, 0.86, -0.22]} rotation={[0, i === 0 ? 0.2 : -0.2, 0]}>
+        <group key={x} position={[x, 0.86, 0.28]} rotation={[0, Math.PI + (i === 0 ? 0.16 : -0.16), 0]}>
           <RBox position={[0, 0.3, 0]} size={[1.02, 0.62, 0.05]} color="#080b10" />
           <mesh position={[0, 0.3, 0.031]}>
             <planeGeometry args={[0.95, 0.55]} />
@@ -121,8 +121,8 @@ export function Desk({ station, color }: { station: Station; color: string }) {
         </group>
       ))}
       {/* keyboard + mug + papers */}
-      <RBox position={[0, 0.855, 0.24]} size={[0.78, 0.03, 0.26]} color="#0a0e14" />
-      <mesh position={[0, 0.847, 0.2]} rotation={[-Math.PI / 2, 0, 0]}>
+      <RBox position={[0, 0.855, -0.2]} size={[0.78, 0.03, 0.26]} color="#0a0e14" />
+      <mesh position={[0, 0.847, -0.05]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[2.1, 0.8]} />
         <meshBasicMaterial
           map={glowTexture(color)}
@@ -132,23 +132,25 @@ export function Desk({ station, color }: { station: Station; color: string }) {
           blending={THREE.AdditiveBlending}
         />
       </mesh>
-      <mesh position={[0.98, 0.9, 0.22]}>
+      <mesh position={[0.98, 0.9, -0.24]}>
         <cylinderGeometry args={[0.055, 0.045, 0.1, 10]} />
         <meshStandardMaterial color="#20262f" roughness={0.5} />
       </mesh>
-      <Neon position={[0.98, 0.94, 0.22]} size={[0.1, 0.01, 0.1]} color="#f472b6" opacity={0.6} />
-      <RBox position={[-0.98, 0.845, 0.24]} size={[0.24, 0.02, 0.3]} color="#c8ccd2" roughness={0.9} metalness={0} />
+      <Neon position={[0.98, 0.94, -0.24]} size={[0.1, 0.01, 0.1]} color="#f472b6" opacity={0.6} />
+      <RBox position={[-0.98, 0.845, -0.24]} size={[0.24, 0.02, 0.3]} color="#c8ccd2" roughness={0.9} metalness={0} />
       {/* underglow */}
-      <Neon position={[0, 0.72, 0.5]} size={[2.3, 0.02, 0.02]} color={color} opacity={0.9} />
-      <Glow position={[0, 0.4, 0.6]} scale={[2.6, 1.1]} color={color} opacity={0.14} />
+      <Neon position={[0, 0.72, -0.52]} size={[2.3, 0.02, 0.02]} color={color} opacity={0.9} />
+      <Glow position={[0, 0.4, -0.6]} scale={[2.6, 1.1]} color={color} opacity={0.14} />
       <pointLight position={[0, 1.35, 0.15]} color={color} intensity={4.5} distance={4.2} decay={2} />
     </group>
   )
 }
 
 export function Chair({ station }: { station: Station }) {
+  const backX = station.x - Math.sin(station.rot) * 0.66
+  const backZ = station.z - Math.cos(station.rot) * 0.66
   return (
-    <group position={[station.x, 0, station.z]} rotation={[0, station.rot + Math.PI, 0]}>
+    <group position={[backX, 0, backZ]} rotation={[0, station.rot, 0]}>
       <RBox position={[0, 0.46, 0]} size={[0.5, 0.07, 0.5]} color="#141922" />
       <RBox position={[0, 0.78, -0.22]} size={[0.5, 0.56, 0.07]} color="#141922" />
       <RBox position={[0, 0.24, 0]} size={[0.08, 0.4, 0.08]} color="#0f141c" />
@@ -610,7 +612,7 @@ export function BossDesk({ unread, onSelect }: { unread: number; onSelect: (id: 
 
         {/* monitors facing the boss */}
         {[-0.72, 0.72].map((x) => (
-          <group key={x} position={[x, 1.03, 0.2]} rotation={[0, Math.PI, 0]}>
+          <group key={x} position={[x, 1.03, 0.92]} rotation={[0, Math.PI, 0]}>
             <RBox position={[0, 0.34, 0]} size={[1.06, 0.64, 0.05]} color="#080b10" />
             <mesh position={[0, 0.34, 0.031]}>
               <planeGeometry args={[0.99, 0.57]} />
@@ -622,12 +624,12 @@ export function BossDesk({ unread, onSelect }: { unread: number; onSelect: (id: 
 
         {/* report stack — grows with unread reports */}
         {Array.from({ length: papers }).map((_, i) => (
-          <mesh key={i} position={[-1.02, 1.05 + i * 0.025, 0.86]} rotation={[0, i * 0.14, 0]}>
+          <mesh key={i} position={[-1.02, 1.05 + i * 0.025, 0.35]} rotation={[0, i * 0.14, 0]}>
             <boxGeometry args={[0.42, 0.02, 0.3]} />
             <meshStandardMaterial color="#d8dee8" roughness={0.9} metalness={0} />
           </mesh>
         ))}
-        {papers > 0 && <Glow position={[-1.02, 1.12, 0.86]} scale={[0.9, 0.9]} color="#f472b6" opacity={0.22} />}
+        {papers > 0 && <Glow position={[-1.02, 1.12, 0.35]} scale={[0.9, 0.9]} color="#f472b6" opacity={0.22} />}
 
         {/* chair */}
         <RBox position={[0, 0.55, -0.5]} size={[0.55, 0.08, 0.55]} color="#1a1420" />

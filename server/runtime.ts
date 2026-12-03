@@ -655,6 +655,12 @@ Each 2-4 bullets/sentences. Propose ONE concrete engine change that could raise 
   const trialRows = trials
     .map((t) => `| ${t.strategy} | ${t.extra >= 0 ? '+' : ''}${t.extra} | ${t.filesImproved} | ${t.verdict} |`)
     .join('\n')
+  const coverageRows = baseline.recovery.families
+    .map(
+      (f) =>
+        `| ${f.family} | ${f.files} | ${f.coverage === null ? 'n/a' : `${f.coverage}%`} | ${f.rebuilt} |`,
+    )
+    .join('\n')
   const classRows = classifier.perFamily
     .map((f) => `| ${f.family} | ${f.support} | ${f.precision}% | ${f.recall}% |`)
     .join('\n')
@@ -664,7 +670,7 @@ Each 2-4 bullets/sentences. Propose ONE concrete engine change that could raise 
     title: `${def.codename} · lab run · ${baseline.totalStrings} strings · acc ${classifier.accuracy}%`,
     agentId: def.id,
     at,
-    summary: `${baseline.files} samples · ${baseline.totalStrings} strings · classifier ${classifier.accuracy}%${delta !== null ? ` (${delta >= 0 ? '+' : ''}${delta}pp)` : ''} · ${adopted ? `adopted ${adopted.strategy}` : 'no strategy adopted'}`,
+    summary: `${baseline.files} samples · ${baseline.totalStrings} strings · coverage ${baseline.recovery.overallCoverage ?? 0}% · classifier ${classifier.accuracy}%${delta !== null ? ` (${delta >= 0 ? '+' : ''}${delta}pp)` : ''}`,
     markdown: `# RESEARCH NOTE — ${def.codename}
 
 > **ANTICOMPANY** · research division of ANTILUA
@@ -679,6 +685,18 @@ Each 2-4 bullets/sentences. Propose ONE concrete engine change that could raise 
 ${familyRows}
 
 **Total: ${baseline.totalStrings} strings** across ${baseline.families.length} families.
+
+## Recovery coverage
+
+| Family | Files | Literal coverage | Rebuilt |
+| --- | ---: | ---: | ---: |
+${coverageRows}
+
+**Overall literal coverage: ${baseline.recovery.overallCoverage === null ? 'n/a' : `${baseline.recovery.overallCoverage}%`}** on ${baseline.recovery.filesMeasured} files with encoded literals · ${baseline.recovery.filesRebuilt} rebuilt · ${baseline.recovery.assembled} identifiers assembled from fragments.
+
+> 1:1 against the original source is **not** claimed: the corpus only ships the
+> obfuscated file, so there is no ground truth to diff. Coverage above is
+> decoded-literal / encoded-literal, which is measurable and falsifiable.
 
 ## Strategy trials
 
@@ -722,6 +740,7 @@ ${state.research.enabled.length ? state.research.enabled.map((s) => `- ${s}`).jo
     enabled: state.research.enabled,
     lastBenchmark: baseline,
     lastClassifier: classifier,
+    lastRecovery: baseline.recovery,
     trials,
     model: trained,
     notes: [

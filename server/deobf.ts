@@ -17,7 +17,7 @@ export interface RecoveredString {
   line: number
   raw: string
   decoded: string
-  method: 'xor' | 'blind-xor' | 'single-xor' | 'addsub' | 'reverse' | 'char' | 'escape' | 'base64' | 'hex' | 'zlib' | 'utf16'
+  method: 'xor' | 'blind-xor' | 'single-xor' | 'addsub' | 'reverse' | 'char' | 'escape' | 'base64' | 'hex' | 'zlib' | 'utf16' | 'assembled'
   bytes: number
 }
 
@@ -475,6 +475,71 @@ function strategyPass(
   }
 }
 
+const IDENT_DICT = [
+  'string', 'table', 'math', 'bit32', 'os', 'coroutine', 'debug', 'utf8',
+  'getfenv', 'setfenv', 'loadstring', 'load', 'require', 'select', 'unpack',
+  'tostring', 'tonumber', 'typeof', 'pairs', 'ipairs', 'next', 'rawget', 'rawset',
+  'setmetatable', 'getmetatable', 'pcall', 'xpcall', 'error', 'assert', 'print', 'warn',
+  'game', 'workspace', 'script', 'Instance', 'Vector3', 'Vector2', 'CFrame', 'Color3',
+  'UDim2', 'Enum', 'HttpService', 'TweenService', 'RunService', 'UserInputService',
+  'Players', 'LocalPlayer', 'Character', 'Humanoid', 'HumanoidRootPart', 'Backpack',
+  'ScreenGui', 'TextLabel', 'TextButton', 'Frame', 'ImageLabel', 'BillboardGui',
+  'GetChildren', 'GetDescendants', 'FindFirstChild', 'WaitForChild', 'IsA',
+  'FireServer', 'InvokeServer', 'Connect', 'Disconnect', 'Wait', 'Spawn', 'Delay',
+  'task', 'tick', 'time', 'wait', 'spawn', 'delay', 'discord', 'webhook', 'token',
+  'key', 'secret', 'password', 'username', 'HttpPost', 'HttpGet', 'JSONDecode', 'JSONEncode',
+]
+
+function assembleWord(word: string, fragments: string[], maxParts: number): string[] | null {
+  const memo = new Map<string, string[] | null>()
+  const go = (pos: number, start: number, parts: number): string[] | null => {
+    if (pos === word.length) return []
+    if (parts === 0) return null
+    const key = `${pos}:${start}:${parts}`
+    if (memo.has(key)) return memo.get(key) ?? null
+    for (let i = start; i < fragments.length; i += 1) {
+      const fragment = fragments[i]
+      if (!fragment || !word.startsWith(fragment, pos)) continue
+      const rest = go(pos + fragment.length, i + 1, parts - 1)
+      if (rest) {
+        const found = [fragment, ...rest]
+        memo.set(key, found)
+        return found
+      }
+    }
+    memo.set(key, null)
+    return null
+  }
+  return go(0, 0, maxParts)
+}
+
+/**
+ * String-table reconstruction: obfuscators split identifiers into fragments
+ * (`"st","ri","ng"`). If the fragments are present in order we can rebuild the
+ * identifier without executing the VM. Dictionary-constrained, so no invention.
+ */
+function assembleFragments(literals: LiteralRef[], src: string, result: DeobfResult, seen: Set<string>) {
+  const fragments = literals
+    .map((l) => l.buf.toString('utf8'))
+    .filter((t) => t.length >= 1 && t.length <= 14 && /^[A-Za-z0-9_]+$/.test(t))
+    .slice(0, 500)
+  if (fragments.length < 4) return
+
+  for (const word of IDENT_DICT) {
+    if (word.length < 4 || seen.has(word)) continue
+    const parts = assembleWord(word, fragments, 5)
+    if (!parts || parts.length < 2) continue
+    seen.add(word)
+    result.recovered.push({
+      line: 1,
+      raw: parts.join(' + '),
+      decoded: word,
+      method: 'assembled',
+      bytes: word.length,
+    })
+  }
+}
+
 function slug(file: string): string {
   return file.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-90)
 }
@@ -503,6 +568,7 @@ export function deobfuscate(file: string, src: string, options: DeobfOptions = {
     blindXor(literals, src, result, seen)
     decodeUtf16Hex(literals, src, result, seen)
     strategyPass(literals, src, result, seen, options.strategies || {})
+    assembleFragments(literals, src, result, seen)
   }
   decodeBlobs(src, result, payloads)
 

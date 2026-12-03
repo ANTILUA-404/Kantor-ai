@@ -115,7 +115,15 @@ export interface OfficeState {
       files: number
       totalStrings: number
       ms: number
-      families: Array<{ family: string; files: number; strings: number; zeroFiles: number }>
+      families: Array<{ family: string; files: number; strings: number; zeroFiles: number; coverage?: number | null; rebuilt?: number }>
+    }
+    lastRecovery: null | {
+      at: number
+      overallCoverage: number | null
+      filesMeasured: number
+      filesRebuilt: number
+      assembled: number
+      families: Array<{ family: string; coverage: number | null; files: number; rebuilt: number }>
     }
     lastClassifier: null | {
       at: number
