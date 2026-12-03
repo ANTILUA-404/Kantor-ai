@@ -167,6 +167,17 @@ export interface ResearchState {
   notes: string[]
 }
 
+export interface IrSummary {
+  files: number
+  vmFiles: number
+  opcodeTables: number
+  handlers: number
+  verified: number
+  avgFeasibility: number
+  families: string[]
+  updatedAt: number | null
+}
+
 export interface OfficeState {
   bootedAt: number
   engineVersion: string
@@ -176,6 +187,7 @@ export interface OfficeState {
   reports: Report[]
   worklogs: Worklog[]
   research: ResearchState
+  ir: IrSummary
   commits: CommitInfo[]
   activity: ActivityItem[]
   coverage: Coverage

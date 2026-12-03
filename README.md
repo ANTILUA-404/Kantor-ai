@@ -33,6 +33,29 @@ recovered/<nama-file>/
 Artifact ini ikut di-commit ke repo target bersama report-nya — satu commit
 per publish, bukan commit terpisah-pisah.
 
+## Engine v3 — IR / VM analysis
+
+Analisis tidak lagi berhenti di "string mana yang kebaca". Tiap file Lua sekarang
+lewat lapisan IR statis (`server/ir.ts`) yang menjawab pertanyaan yang menentukan
+apakah sebuah VM family bisa dibongkar:
+
+| Lapisan | Yang diukur |
+| --- | --- |
+| Structure | fungsi, local, loop, cabang, goto, bitops, env hooks, nesting |
+| Constant pools | array numerik ≥48 entri, tabel fungsi, min/max, rasio sekuensial |
+| Dispatch | `while true` / `repeat` / goto loop + jumlah perbandingan opcode |
+| Opcode table | pool numerik yang dipakai sebagai tabel opcode |
+| Handler map | `var == N` yang konsisten (≥6 opcode per variabel) dan `[N] = function` |
+| Feasibility | skor 0–100: tabel + dispatch + handler + string + rebuild |
+| Verify | block-balance check pada output rebuild, bukan klaim "recovered" |
+
+Hasil pada korpus (29 sample / 15 family): **5 file berstruktur VM**, **2 opcode
+table**, **107 handler** terpetakan, rata-rata feasibility **33%**. Artefak baru
+per report: `ir/<report>/vm-plan.json` dan `ir/<report>/handlers-*.json`.
+
+Yang **tidak** diklaim: devirtualisasi penuh. Kalau opcode table tidak ada,
+report menulis "missing" — bukan mengarang handler.
+
 ## Engine upgrade otomatis (loop ECHO → GHOST)
 
 Sebelumnya GHOST hanya mengirim **laporan** ke repo target — kode engine tidak
@@ -63,6 +86,20 @@ memaksa semua agent idle langsung jalan.
 
 GHOST tetap bekerja saat jendela publish belum buka: dia mengaudit file report di
 repo remote (jumlah file, INDEX, file kosong, file tak terbaca) dan mencatatnya.
+
+## Tampilan
+
+Shell-nya sekarang satu sistem, bukan HUD menempel di demo 3D:
+
+- **Top bar** — brand, target repo, crew/coverage/VM/handlers/pushed, jam, aksi.
+- **Viewport** — scene 3D dibingkai corner bracket, label level, legend kontrol.
+- **Rail kiri** — crew dengan status, peran, task, metrik; rail kanan — live feed.
+- **Dock bawah** — event terakhir + engine version, VM files, opcode tables, target.
+- **Panel** — tab CREW / LAPORAN / INTEL / OPS / **ENGINE** / SYS. Tab ENGINE
+  menampilkan pipeline, recovery per family, dan status PR engine.
+
+Design token ada di `src/design.css` (dimuat setelah `styles.css`), jadi warna,
+tipografi, dan spacing konsisten di seluruh produk.
 
 ## Cache & housekeeping
 

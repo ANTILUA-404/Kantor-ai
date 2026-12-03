@@ -17,6 +17,7 @@ import {
 import { chat } from './llm.ts'
 import { fileExists, listDir, openPullRequest, publishFiles, type RepoFile } from './github.ts'
 import { buildProposal, engineFiles, verifyProposal } from './engine.ts'
+import { analyzeStructure, summariseIr, type IrReport } from './ir.ts'
 import { getSource } from './source.ts'
 import { addWorklog, getState, log, nextId, persist, publicState, updateAgent } from './store.ts'
 import type { AgentDef, Finding, Report, ScanResult } from './types.ts'
@@ -34,7 +35,7 @@ const ROLE_EXTS: Record<string, string[]> = {
   ghost: [],
 }
 
-const ARTIFACT_MAX_FILES = 12
+const ARTIFACT_MAX_FILES = 18
 const ARTIFACT_MAX_BYTES = 450_000
 const ARTIFACT_MAX_SINGLE = 120_000
 
@@ -84,16 +85,75 @@ function loadArtifacts(reportId: string): RepoFile[] {
   }
 }
 
-function collectArtifacts(results: DeobfResult[]): RepoFile[] {
+function irSlug(file: string): string {
+  return file.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 70)
+}
+
+/** One aggregate VM plan per report, plus handler maps for the top VM files. */
+function collectIrArtifacts(reportId: string, reports: IrReport[]): RepoFile[] {
+  if (!reports.length) return []
+  const summary = summariseIr(reports)
+  const plan = {
+    report: reportId,
+    generatedAt: new Date().toISOString(),
+    summary,
+    files: reports.map((r) => ({
+      file: r.file,
+      lines: r.lines,
+      family: r.vm.family,
+      detected: r.vm.detected,
+      confidence: r.vm.confidence,
+      dispatch: r.vm.dispatch,
+      opcodeTable: r.vm.opcodeTable,
+      handlers: r.vm.handlers.length,
+      handlerCoverage: r.vm.handlerCoverage,
+      feasibility: r.vm.feasibility,
+      structure: r.structure,
+      recovered: r.recovered,
+      verify: r.verify,
+      reasons: r.vm.reasons,
+    })),
+  }
+
+  const files: RepoFile[] = [
+    { path: `ir/${reportId}/vm-plan.json`, content: JSON.stringify(plan, null, 2) },
+  ]
+
+  const top = reports
+    .filter((r) => r.vm.detected && r.vm.handlers.length)
+    .sort((a, b) => b.vm.handlers.length - a.vm.handlers.length)
+    .slice(0, 2)
+  for (const r of top) {
+    files.push({
+      path: `ir/${reportId}/handlers-${irSlug(r.file)}.json`,
+      content: JSON.stringify(
+        { file: r.file, family: r.vm.family, opcodeTable: r.vm.opcodeTable, coverage: r.vm.handlerCoverage, handlers: r.vm.handlers.slice(0, 64) },
+        null,
+        2,
+      ),
+    })
+  }
+  return files
+}
+
+function collectArtifacts(results: DeobfResult[], reportId: string, irs: IrReport[] = []): RepoFile[] {
   const files: RepoFile[] = []
   let bytes = 0
+  const push = (artifact: RepoFile) => {
+    if (files.length >= ARTIFACT_MAX_FILES) return false
+    if (artifact.content.length > ARTIFACT_MAX_SINGLE) return true
+    if (bytes + artifact.content.length > ARTIFACT_MAX_BYTES) return false
+    bytes += artifact.content.length
+    files.push(artifact)
+    return true
+  }
+
+  for (const artifact of collectIrArtifacts(reportId, irs)) {
+    if (!push(artifact)) return files
+  }
   for (const res of results) {
     for (const artifact of res.artifacts) {
-      if (files.length >= ARTIFACT_MAX_FILES) return files
-      if (artifact.content.length > ARTIFACT_MAX_SINGLE) continue
-      if (bytes + artifact.content.length > ARTIFACT_MAX_BYTES) return files
-      bytes += artifact.content.length
-      files.push({ path: artifact.path, content: artifact.content })
+      if (!push({ path: artifact.path, content: artifact.content })) return files
     }
   }
   return files
@@ -129,7 +189,11 @@ async function runAnalysis(def: AgentDef): Promise<void> {
 
   const allowed = ROLE_EXTS[def.id] || []
   const analyzed = new Set(state.coverage.analyzed)
-  const pool = all.filter((f) => (allowed.length ? allowed.includes(f.ext) : true))
+  const scoped = all.filter((f) => (allowed.length ? allowed.includes(f.ext) : true))
+  // When the target ships an obfuscated corpus, analysis stays on it. Otherwise
+  // a 757-file repo would spend shifts on the tool's own 2-line JS stubs.
+  const corpus = scoped.filter((f) => /corpus_min\//i.test(f.path))
+  const pool = corpus.length ? corpus : scoped
   const pending = pool.filter((f) => !analyzed.has(f.path))
   const lastScanned = state.coverage.lastScanned || {}
   const batch = (
@@ -152,6 +216,7 @@ async function runAnalysis(def: AgentDef): Promise<void> {
 
   const scans: ScanResult[] = []
   const deobfs: DeobfResult[] = []
+  const irs: IrReport[] = []
 
   for (const file of batch) {
     try {
@@ -170,6 +235,7 @@ async function runAnalysis(def: AgentDef): Promise<void> {
           strategies: flagsForEnabled(state.research.enabled),
         })
         if (deobf.recovered.length || deobf.payloads.length) deobfs.push(deobf)
+        if (/\.(lua|luau)$/i.test(file.path)) irs.push(analyzeStructure(file.path, content, deobf))
       }
     } catch (err) {
       log({
@@ -178,6 +244,23 @@ async function runAnalysis(def: AgentDef): Promise<void> {
         level: 'error',
         text: `read failed ${file.path}: ${err instanceof Error ? err.message : String(err)}`,
       })
+    }
+  }
+
+  if (irs.length) {
+    const irSummary = summariseIr(irs)
+    // Peak observed, not last batch: a batch of clean files must not make the
+    // dashboard look like the VM work disappeared.
+    const prev = state.ir
+    state.ir = {
+      files: Math.max(prev.files, irSummary.files),
+      vmFiles: Math.max(prev.vmFiles, irSummary.vmFiles),
+      opcodeTables: Math.max(prev.opcodeTables, irSummary.opcodeTables),
+      handlers: Math.max(prev.handlers, irSummary.handlers),
+      verified: Math.max(prev.verified, irSummary.verified),
+      avgFeasibility: Math.max(prev.avgFeasibility, irSummary.avgFeasibility),
+      families: [...new Set([...(prev.families || []), ...irSummary.families])].slice(0, 12),
+      updatedAt: Date.now(),
     }
   }
 
@@ -225,6 +308,9 @@ ${scanDigest}
 RECOVERED STRINGS (${decodedTotal}):
 ${recoveredDigest || 'none in this batch'}
 
+VM ANALYSIS:
+${irs.length ? summariseIr(irs).vmFiles + '/' + irs.length + ' files show VM structure; ' + summariseIr(irs).opcodeTables + ' opcode table(s); ' + summariseIr(irs).handlers + ' handlers mapped; avg feasibility ' + summariseIr(irs).avgFeasibility + '%' : 'no lua files in batch'}
+
 Write exactly:
 ## Assessment
 3-4 sentences: what this batch is, how protected, and the single most valuable recovered artifact.
@@ -250,13 +336,14 @@ Write exactly:
     state.stats.llmFail += 1
     state.llm = { status: 'error', model: `${model.provider}/${model.model}`, lastError: msg.slice(0, 200), lastAt: Date.now() }
     log({ agentId: def.id, kind: 'error', level: 'error', text: `LLM offline, deterministic report: ${msg.slice(0, 120)}` })
-    body = fallbackBody(def, scans, deobfs)
+    body = fallbackBody(def, scans, deobfs, irs)
   }
 
-  const report = buildReport(def, scans, deobfs, body, engine, tokens, model)
+  const reportAt = Date.now()
+  const reportId = `intel-${new Date(reportAt).toISOString().slice(0, 10).replace(/-/g, '')}-${reportAt.toString(36).slice(-5)}`
+  const artifacts = collectArtifacts(deobfs, reportId, irs)
+  const report = buildReport(def, scans, deobfs, irs, body, engine, tokens, model, reportId, artifacts.map((a) => a.path))
   saveReport(report)
-
-  const artifacts = collectArtifacts(deobfs)
   if (artifacts.length) saveArtifacts(report.id, artifacts)
 
   addWorklog({
@@ -285,18 +372,22 @@ Write exactly:
   log({ agentId: def.id, kind: 'report', level: 'good', text: `filed ${report.title}` })
 }
 
-function fallbackBody(def: AgentDef, scans: ScanResult[], deobfs: DeobfResult[]): string {
+function fallbackBody(def: AgentDef, scans: ScanResult[], deobfs: DeobfResult[], irs: IrReport[] = []): string {
   const top = [...scans].sort((a, b) => b.score - a.score)[0]
   const kinds = new Map<string, number>()
   for (const s of scans) for (const f of s.findings) kinds.set(f.kind, (kinds.get(f.kind) || 0) + 1)
   const ranked = [...kinds.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4)
   const best = deobfs.flatMap((d) => d.recovered)[0]
+  const vm = summariseIr(irs)
+  const vmLine = vm.vmFiles
+    ? `VM structure in ${vm.vmFiles}/${vm.files} files: ${vm.opcodeTables} opcode table(s), ${vm.handlers} handlers mapped, feasibility ${vm.avgFeasibility}%.`
+    : 'No VM dispatch pattern detected in this batch.'
   return `## Assessment
-Batch of ${scans.length} files processed by ${def.codename}. Highest protection score is ${top?.score ?? 0}/100 (${verdict(top?.score ?? 0)}) on \`${top?.file ?? 'n/a'}\`. ${best ? `Recovered plaintext sample: \`${best.decoded.slice(0, 90)}\`.` : 'No plaintext recovered in this batch.'}
+Batch of ${scans.length} files processed by ${def.codename}. Highest protection score is ${top?.score ?? 0}/100 (${verdict(top?.score ?? 0)}) on \`${top?.file ?? 'n/a'}\`. ${best ? `Recovered plaintext sample: \`${best.decoded.slice(0, 90)}\`.` : 'No plaintext recovered in this batch.'} ${vmLine}
 
 ## Next actions
 ${ranked.slice(0, 3).map(([k]) => `- Expand the ${k} cluster: dump the surrounding table and diff it against the corpus.`).join('\n') || '- Extend coverage to the next batch of files.'}
-- Review the recovered artifacts under \`recovered/\` and confirm the key material.
+- Review the recovered artifacts under \`recovered/\` and the VM plan under \`ir/\`.
 - Re-run the scan after any patch to confirm the score dropped.`
 }
 
@@ -304,13 +395,15 @@ function buildReport(
   def: AgentDef,
   scans: ScanResult[],
   deobfs: DeobfResult[],
+  irs: IrReport[],
   body: string,
   engine: Report['engine'],
   tokens: number,
   model: { provider: string; model: string },
+  id: string,
+  artifactPaths: string[],
 ): Report {
   const at = Date.now()
-  const id = `intel-${new Date(at).toISOString().slice(0, 10).replace(/-/g, '')}-${at.toString(36).slice(-5)}`
   const totalFindings = scans.reduce((n, s) => n + s.findings.length, 0)
   const decodedTotal = deobfs.reduce((n, d) => n + d.recovered.length, 0)
   const payloadTotal = deobfs.reduce((n, d) => n + d.payloads.length, 0)
@@ -335,7 +428,19 @@ function buildReport(
     .map((r) => `| ${r.method} | \`${r.file}:${r.line}\` | ${r.bytes} | \`${r.decoded.replace(/\|/g, '\\|').slice(0, 120)}\` |`)
     .join('\n')
 
-  const artifacts = deobfs.flatMap((d) => d.artifacts.map((a) => a.path))
+  const artifacts = artifactPaths
+  const vm = summariseIr(irs)
+  const irRows = irs
+    .slice()
+    .sort((a, b) => b.vm.confidence - a.vm.confidence)
+    .slice(0, 10)
+    .map(
+      (r) =>
+        `| \`${r.file}\` | ${r.vm.family} | ${r.vm.confidence} | ${
+          r.vm.opcodeTable ? `${r.vm.opcodeTable.entries} (${r.vm.opcodeTable.min}..${r.vm.opcodeTable.max})` : '—'
+        } | ${r.vm.handlers.length} | ${r.vm.handlerCoverage}% | ${r.vm.feasibility}% | ${r.verify.score}/100 |`,
+    )
+    .join('\n')
 
   const title = `${def.codename} · ${scans.length} files · ${decodedTotal} strings · peak ${peak}/100`
   const markdown = `# INTEL REPORT — ${def.codename}
@@ -365,6 +470,18 @@ ${signals || '| — | — | — | No signals above threshold in this batch. |'}
 | Method | Location | Bytes | Plaintext |
 | --- | --- | ---: | --- |
 ${recoveredRows || '| — | — | — | No plaintext recovered in this batch. |'}
+
+## VM / IR analysis
+
+Posture: **${vm.vmFiles}/${vm.files} files show VM structure** · opcode tables **${vm.opcodeTables}** · handlers mapped **${vm.handlers}** · avg feasibility **${vm.avgFeasibility}%** · rebuild verified **${vm.verified}/${vm.files}**${vm.families.length ? ` · families: ${vm.families.join(', ')}` : ''}.
+
+| File | Family | Conf. | Opcode table | Handlers | Coverage | Feasibility | Verify |
+| --- | --- | ---: | --- | ---: | ---: | ---: | ---: |
+${irRows || '| — | — | — | — | — | — | — | — |'}
+
+Rebuilt output is checked with a block-balance verifier (server/ir.ts, verifyLua): a
+score below 100 means the reconstruction still has unresolved structure, and it is
+reported as such instead of being called recovered source.
 
 ## Artifacts
 

@@ -103,11 +103,13 @@ export interface ActivityItem {
 
 export interface OfficeState {
   bootedAt: number
+  engineVersion: string
   paused: boolean
   agents: Record<string, Partial<AgentView>>
   findings: Finding[]
   reports: Report[]
   worklogs: Worklog[]
+  ir: IrSummary
   research: {
     enabled: string[]
     corpus: string
@@ -174,6 +176,17 @@ export interface CacheStats {
   activity: number
   lastCleanAt: number | null
   lastFreedBytes: number
+}
+
+export interface IrSummary {
+  files: number
+  vmFiles: number
+  opcodeTables: number
+  handlers: number
+  verified: number
+  avgFeasibility: number
+  families: string[]
+  updatedAt: number | null
 }
 
 export interface PublicState extends OfficeState {

@@ -15,11 +15,11 @@ interface Props {
   error: string | null
 }
 
-function Chip({ label, value, tone = 'cyan' }: { label: string; value: string | number; tone?: string }) {
+function Stat({ label, value, tone }: { label: string; value: string | number; tone?: string }) {
   return (
-    <div className={`chip chip-${tone}`}>
-      <span className="chip-label">{label}</span>
-      <span className="chip-value">{value}</span>
+    <div className={`stat ${tone ? `tone-${tone}` : ''}`}>
+      <span className="k">{label}</span>
+      <span className="v">{value}</span>
     </div>
   )
 }
@@ -38,44 +38,50 @@ export function Hud({ state, onPanel, onBoss, unread, onTogglePause, onCycle, on
   return (
     <header className="hud">
       <div className="hud-brand">
+        <span className="brand-glyph">◢</span>
         <div className="brand-mark">
-          <span className="brand-bracket">[</span>
           <span className="brand-name">ANTICOMPANY</span>
-          <span className="brand-bracket">]</span>
-        </div>
-        <div className="brand-sub">
-          ANTILUA · DEOBF DIVISION <span className="dim">·</span> LEVEL −3 <span className="dim">·</span>{' '}
-          <span className={state.paused ? 'paused' : 'live'}>{state.paused ? 'PAUSED' : 'LIVE'}</span>
+          <div className="brand-sub">
+            ANTILUA · DEOBF DIVISION · LEVEL −3 ·{' '}
+            <span className={state.paused ? 'paused' : 'live'}>{state.paused ? 'PAUSED' : 'LIVE'}</span>
+          </div>
         </div>
       </div>
 
-      <div className="hud-chips">
-        <Chip label="CREW" value={`${active}/${state.crew.length}`} tone="cyan" />
-        <Chip label="COVERAGE" value={`${coverage}%`} tone="lime" />
-        <Chip label="SIGNALS" value={state.findings.length} tone="amber" />
-        <Chip label="HIGH" value={critical} tone="magenta" />
-        <Chip label="PUSHED" value={state.stats.published} tone="cyan" />
-        <button className={`chip chip-btn ${unread ? 'chip-magenta' : 'chip-dim'}`} onClick={onBoss}>
-          <span className="chip-label">LAPORAN</span>
-          <span className="chip-value">{unread ? `${unread} BARU` : 'BOS'}</span>
-        </button>
-        <Chip label="UPTIME" value={fmtDuration(state.uptimeMs)} tone="dim" />
+      <div className="hud-mid">
+        <div className="hud-target">
+          <span className="cap">TARGET REPOSITORY</span>
+          <span className="val" title={state.config.targetRepo}>
+            {state.config.targetRepo.split('/').pop()}
+          </span>
+        </div>
+        <div className="hud-stats">
+          <Stat label="CREW" value={`${active}/${state.crew.length}`} tone="cyan" />
+          <Stat label="COVERAGE" value={`${coverage}%`} tone="lime" />
+          <Stat label="VM FILES" value={state.ir?.vmFiles ?? 0} tone="amber" />
+          <Stat label="HANDLERS" value={state.ir?.handlers ?? 0} tone="cyan" />
+          <Stat label="PUSHED" value={state.stats.published} tone="magenta" />
+          <Stat label="UPTIME" value={fmtDuration(state.uptimeMs)} />
+        </div>
       </div>
 
       <div className="hud-right">
         <div className="clock">
           <span className="clock-time">{now.toLocaleTimeString('id-ID', { hour12: false })}</span>
-          <span className="clock-zone">WIB</span>
+          <span className="clock-zone">WIB · SHIFT 03</span>
         </div>
         <div className="hud-actions">
+          <button className={`btn ${unread ? 'btn-warn' : ''}`} onClick={onBoss} title="Reports inbox">
+            LAPORAN{unread ? ` · ${unread}` : ''}
+          </button>
           <button className="btn" onClick={onPanel}>
             PANEL
           </button>
-          <button className={`btn ${state.paused ? 'btn-good' : 'btn-warn'}`} onClick={onTogglePause}>
+          <button className={`btn ${state.paused ? 'btn-good' : ''}`} onClick={onTogglePause}>
             {state.paused ? 'RESUME' : 'PAUSE'}
           </button>
           <button className="btn btn-primary" onClick={onCycle} disabled={busy}>
-            {busy ? 'RUNNING…' : 'RUN CYCLE'}
+            {busy ? 'RUNNING…' : 'RUN'}
           </button>
           <button className="btn btn-warn" onClick={onAllHands} title="Dispatch every idle agent">
             ALL HANDS

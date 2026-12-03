@@ -17,7 +17,7 @@ export default function App() {
 
   useEffect(() => {
     const hash = window.location.hash.replace('#', '')
-    if (hash === 'boss' || hash === 'intel' || hash === 'ops' || hash === 'crew' || hash === 'sys') {
+    if (hash === 'boss' || hash === 'intel' || hash === 'ops' || hash === 'crew' || hash === 'sys' || hash === 'engine') {
       setPanel(hash as PanelTab)
     }
     if (hash === 'allhands') {
@@ -139,6 +139,24 @@ export default function App() {
           resetKey={resetKey}
         />
       </div>
+
+      <div className="scene-frame">
+        <i />
+        <i />
+        <i />
+        <i />
+        <div className="scene-label">
+          <b>LEVEL −3</b> DEOBF BAY · {state.crew.length} STATIONS
+        </div>
+        <div className="scene-legend">
+          <span>
+            <i /> ONLINE
+          </span>
+          <span>DRAG · ORBIT</span>
+          <span>SCROLL · ZOOM</span>
+        </div>
+      </div>
+
       <div className="fx-scanlines" />
       <div className="fx-vignette" />
       <div className="fx-grain" />
@@ -160,11 +178,22 @@ export default function App() {
       <Feed items={state.activity} crew={state.crew} />
 
       <div className="ticker">
-        <span className="ticker-label">▮ FEED</span>
-        <span className="ticker-text">
-          {state.activity[0]?.text || 'menunggu telemetri…'}
+        <span className="ticker-label">FEED</span>
+        <span className="ticker-text">{state.activity[0]?.text || 'menunggu telemetri…'}</span>
+        <span className="ticker-target">
+          <span>
+            ENGINE <b>v{state.engineVersion}</b>
+          </span>
+          <span>
+            VM <b>{state.ir?.vmFiles ?? 0}</b>
+          </span>
+          <span>
+            OPCODE <b>{state.ir?.opcodeTables ?? 0}</b>
+          </span>
+          <span>
+            TARGET <b>{state.config.targetRepo}</b>
+          </span>
         </span>
-        <span className="ticker-target">TARGET {state.config.targetRepo}</span>
       </div>
 
       <div className="mobile-bar">
@@ -179,6 +208,9 @@ export default function App() {
         </button>
         <button className="btn" onClick={() => setPanel('ops')}>
           OPS
+        </button>
+        <button className="btn" onClick={() => setPanel('engine')}>
+          ENGINE
         </button>
         <button className="btn" onClick={() => runAgent()} disabled={busy}>
           {busy ? '…' : 'CYCLE'}

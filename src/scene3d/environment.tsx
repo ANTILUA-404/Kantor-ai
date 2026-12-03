@@ -40,8 +40,8 @@ function Shell() {
       </mesh>
 
       {/* floor */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-        <planeGeometry args={[width, depth]} />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 6]} receiveShadow>
+        <planeGeometry args={[width + 4, depth + 14]} />
         <meshStandardMaterial
           map={floor}
           color="#c3d3e6"

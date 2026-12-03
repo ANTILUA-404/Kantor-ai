@@ -12,7 +12,7 @@ function Controls() {
 
   useEffect(() => {
     const c = new OrbitControls(camera, gl.domElement)
-    c.target.set(0, 1.9, 0)
+    c.target.set(0, 2.15, 0)
     c.enableDamping = true
     c.dampingFactor = 0.07
     c.rotateSpeed = 0.6
@@ -51,7 +51,7 @@ export function Office3D({
       key={resetKey}
       shadows
       dpr={[1, 1.8]}
-      camera={{ position: [0.3, 7.2, 19], fov: 46, near: 0.1, far: 160 }}
+      camera={{ position: [0.2, 6.6, 18.4], fov: 54, near: 0.1, far: 160 }}
       gl={{ antialias: true, powerPreference: 'high-performance' }}
       onCreated={({ gl }) => {
         gl.toneMapping = THREE.ACESFilmicToneMapping

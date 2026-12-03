@@ -3,7 +3,7 @@ import { fmtBytes, fmtDate, pct } from '../api'
 import type { AgentView, PublicState, Report, Worklog } from '../types'
 import { ModelSelect } from './ModelSelect'
 
-export type Tab = 'crew' | 'boss' | 'intel' | 'ops' | 'sys'
+export type Tab = 'crew' | 'boss' | 'intel' | 'ops' | 'engine' | 'sys'
 
 const SEV_ORDER = ['critical', 'high', 'medium', 'low', 'info']
 
@@ -199,6 +199,157 @@ function BossTab({
   )
 }
 
+
+function EngineTab({ state }: { state: PublicState }) {
+  const ir = state.ir
+  const recovery = state.research.lastRecovery
+  const proposal = state.research.proposal
+  const families = (recovery?.families || [])
+    .slice()
+    .sort((a, b) => (b.coverage ?? -1) - (a.coverage ?? -1))
+    .slice(0, 10)
+
+  const stages = [
+    {
+      n: '01',
+      name: 'Collect source',
+      detail: `${state.coverage.analyzed.length}/${state.coverage.totalFiles} files · ${state.coverage.source}`,
+      status: state.coverage.analyzed.length ? 'ok' : 'empty',
+    },
+    {
+      n: '02',
+      name: 'Decode strings',
+      detail: `${state.research.lastBenchmark?.totalStrings ?? 0} strings on corpus · ${state.research.enabled.length} extra strategies`,
+      status: (state.research.lastBenchmark?.totalStrings ?? 0) > 0 ? 'ok' : 'empty',
+    },
+    {
+      n: '03',
+      name: 'Detect VM / dispatch',
+      detail: `${ir?.vmFiles ?? 0} of ${ir?.files ?? 0} files show VM structure`,
+      status: (ir?.vmFiles ?? 0) > 0 ? 'ok' : 'empty',
+    },
+    {
+      n: '04',
+      name: 'Map opcodes → handlers',
+      detail: `${ir?.handlers ?? 0} handlers · ${ir?.opcodeTables ?? 0} opcode table(s)`,
+      status: (ir?.handlers ?? 0) > 0 ? 'ok' : 'warn',
+    },
+    {
+      n: '05',
+      name: 'Rebuild + verify',
+      detail: `${ir?.verified ?? 0}/${ir?.files ?? 0} rebuilt outputs pass block check`,
+      status: (ir?.verified ?? 0) > 0 ? 'ok' : 'warn',
+    },
+  ]
+
+  return (
+    <div className="engine-layout">
+      <div className="engine-hero">
+        <div className="engine-tile">
+          <span className="k">FILES ANALYSED</span>
+          <span className="v">{ir?.files ?? 0}</span>
+          <span className="s">latest batch with IR</span>
+        </div>
+        <div className="engine-tile">
+          <span className="k">VM STRUCTURE</span>
+          <span className="v">{ir?.vmFiles ?? 0}</span>
+          <span className="s">dispatch detected</span>
+        </div>
+        <div className="engine-tile">
+          <span className="k">OPCODE TABLES</span>
+          <span className="v">{ir?.opcodeTables ?? 0}</span>
+          <span className="s">numeric pools ≥ 48</span>
+        </div>
+        <div className="engine-tile">
+          <span className="k">HANDLERS MAPPED</span>
+          <span className="v">{ir?.handlers ?? 0}</span>
+          <span className="s">opcode → location</span>
+        </div>
+        <div className="engine-tile">
+          <span className="k">FEASIBILITY</span>
+          <span className="v">{ir?.avgFeasibility ?? 0}%</span>
+          <span className="s">devirtualisation estimate</span>
+        </div>
+      </div>
+
+      <div className="engine-grid">
+        <div className="engine-card">
+          <h4>PIPELINE · STATIC FIRST, NO EXECUTION</h4>
+          <div className="pipe">
+            {stages.map((stage) => (
+              <div key={stage.n} className={`pipe-step ${stage.status}`}>
+                <b>{stage.n}</b>
+                <span>{stage.name}</span>
+                <em>{stage.detail}</em>
+              </div>
+            ))}
+          </div>
+          <p className="engine-note">
+            VM families never expose literals, so the pipeline reports structure instead of pretending to decode
+            them: dispatch loop, opcode pool, handler map and a feasibility score. Families without an opcode
+            table are marked as such.
+          </p>
+        </div>
+
+        <div className="engine-card">
+          <h4>RECOVERY BY FAMILY</h4>
+          {families.length ? (
+            families.map((f) => (
+              <div key={f.family} className="fam-row">
+                <span className="name">{f.family}</span>
+                <span className="fam-bar">
+                  <i style={{ width: `${Math.max(2, f.coverage ?? 0)}%` }} />
+                </span>
+                <span className="pctv">{f.coverage === null ? 'n/a' : `${f.coverage}%`}</span>
+              </div>
+            ))
+          ) : (
+            <p className="engine-note">Belum ada benchmark. Jalankan shift ECHO untuk mengisi scorecard.</p>
+          )}
+          <p className="engine-note">
+            Coverage = literal terenkode yang benar-benar didekode. Bukan klaim 1:1 — korpus tidak menyediakan
+            source asli untuk di-diff.
+          </p>
+        </div>
+      </div>
+
+      <div className="engine-card">
+        <h4>ENGINE REPOSITORY</h4>
+        {proposal ? (
+          <div className="engine-pr">
+            <span>
+              {proposal.status === 'published'
+                ? `PR #${proposal.prNumber} OPEN`
+                : proposal.status === 'verified'
+                  ? 'PATCH VERIFIED · WAITING FOR GHOST'
+                  : 'GATE FAILED'}
+            </span>
+            <span>
+              {proposal.metrics.identifiers} identifiers · {proposal.metrics.samples} samples ·{' '}
+              {proposal.metrics.tests} tests
+            </span>
+            {proposal.prUrl ? (
+              <a href={proposal.prUrl} target="_blank" rel="noreferrer">
+                OPEN ON GITHUB ↗
+              </a>
+            ) : (
+              <span>{proposal.reason || ''}</span>
+            )}
+          </div>
+        ) : (
+          <p className="engine-note">
+            Belum ada proposal. ECHO akan membuat patch setelah decoder baru lolos gate verifikasi.
+          </p>
+        )}
+        <p className="engine-note">
+          Patch dikirim sebagai pull request ke <code>{state.config.targetRepo}</code>, tidak pernah push langsung ke
+          main. Korpus: <code>{state.research.corpus || '—'}</code>.
+        </p>
+      </div>
+    </div>
+  )
+}
+
 export function Panel({
   state,
   tab,
@@ -247,7 +398,7 @@ export function Panel({
             <h2>UNDERGROUND OPS</h2>
           </div>
           <nav className="tabs">
-            {(['crew', 'boss', 'intel', 'ops', 'sys'] as Tab[]).map((t) => (
+            {(['crew', 'boss', 'intel', 'ops', 'engine', 'sys'] as Tab[]).map((t) => (
               <button key={t} className={`tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
                 {t === 'boss' ? `LAPORAN${unread ? ` (${unread})` : ''}` : t.toUpperCase()}
               </button>
@@ -358,6 +509,8 @@ export function Panel({
               </div>
             </div>
           )}
+
+          {tab === 'engine' && <EngineTab state={state} />}
 
           {tab === 'ops' && (
             <div className="ops-layout">
