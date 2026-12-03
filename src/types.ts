@@ -1,0 +1,100 @@
+export type AgentState = 'idle' | 'working' | 'publishing' | 'blocked' | 'offline'
+export type Severity = 'info' | 'low' | 'medium' | 'high' | 'critical'
+
+export interface AgentView {
+  id: string
+  codename: string
+  role: string
+  skill: string
+  color: string
+  accent: string
+  station: { x: number; z: number; rot: number }
+  bio: string
+  duties: string[]
+  state: AgentState
+  task: string
+  detail: string
+  cycles: number
+  tokens: number
+  findings: number
+  lastActionAt: number | null
+}
+
+export interface Finding {
+  id: string
+  agentId: string
+  file: string
+  line: number
+  kind: string
+  severity: Severity
+  evidence: string
+  note: string
+  at: number
+}
+
+export interface Report {
+  id: string
+  title: string
+  agentId: string
+  at: number
+  summary: string
+  markdown: string
+  files: string[]
+  findings: number
+  engine: 'llm' | 'fallback'
+  published: boolean
+  url?: string
+  commit?: string
+  path?: string
+}
+
+export interface CommitInfo {
+  sha: string
+  message: string
+  url: string
+  at: number
+  files: string[]
+}
+
+export interface ActivityItem {
+  id: string
+  at: number
+  agentId: string
+  kind: 'scan' | 'report' | 'publish' | 'system' | 'error' | 'llm'
+  level: 'info' | 'warn' | 'error' | 'good'
+  text: string
+}
+
+export interface OfficeState {
+  bootedAt: number
+  paused: boolean
+  agents: Record<string, Partial<AgentView>>
+  findings: Finding[]
+  reports: Report[]
+  commits: CommitInfo[]
+  activity: ActivityItem[]
+  coverage: { totalFiles: number; analyzed: string[]; lastSyncAt: number | null; source: string }
+  stats: {
+    cycles: number
+    tokens: number
+    scans: number
+    published: number
+    llmOk: number
+    llmFail: number
+  }
+  llm: { status: string; model: string; lastError: string | null; lastAt: number | null }
+  target: { owner: string; repo: string; branch: string; mode: string; path: string | null }
+}
+
+export interface PublicState extends OfficeState {
+  crew: AgentView[]
+  uptimeMs: number
+  config: {
+    hasGithubToken: boolean
+    hasLlmKey: boolean
+    model: string
+    targetRepo: string
+    cycleMs: number
+    autorun: boolean
+  }
+}

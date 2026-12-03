@@ -1,0 +1,506 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { CONFIG, TARGET_REPO } from './config.ts'
+import { AGENTS, agentDef } from './agents.ts'
+import { analyzeFile, digest, severityLabel, verdict } from './analyzer.ts'
+import { chat } from './llm.ts'
+import { publishFile } from './github.ts'
+import { getSource } from './source.ts'
+import { getState, log, nextId, persist, publicState, updateAgent } from './store.ts'
+import type { AgentDef, Finding, Report, ScanResult } from './types.ts'
+
+let busy = false
+let timer: NodeJS.Timeout | null = null
+let cursor = 0
+let lastCycleAt = 0
+
+const ROLE_EXTS: Record<string, string[]> = {
+  kuro: ['.lua', '.luau', '.js', '.mjs'],
+  nyx: ['.lua', '.luau'],
+  zero: ['.py', '.ts', '.tsx', '.js', '.mjs'],
+  vex: [],
+  ghost: [],
+}
+
+function fmtTime(ts: number): string {
+  return new Date(ts).toISOString().replace('T', ' ').slice(0, 19) + 'Z'
+}
+
+function pickAgent(force?: string): AgentDef {
+  if (force) {
+    const def = agentDef(force)
+    if (!def) throw new Error(`unknown agent ${force}`)
+    return def
+  }
+  const def = AGENTS[cursor % AGENTS.length]
+  cursor += 1
+  return def
+}
+
+async function runAnalysis(def: AgentDef): Promise<void> {
+  const state = getState()
+  const source = getSource()
+  updateAgent(def.id, { state: 'working', task: 'Syncing target repository', detail: source.label })
+  log({ agentId: def.id, kind: 'system', level: 'info', text: `sync ${TARGET_REPO} via ${source.mode}` })
+
+  const all = await source.listCodeFiles()
+  state.coverage.totalFiles = all.length
+  state.coverage.source = source.mode
+  state.coverage.lastSyncAt = Date.now()
+
+  const allowed = ROLE_EXTS[def.id] || []
+  const analyzed = new Set(state.coverage.analyzed)
+  const pool = all.filter((f) => (allowed.length ? allowed.includes(f.ext) : true))
+  const pending = pool.filter((f) => !analyzed.has(f.path))
+  const batch = (pending.length ? pending : pool).slice(0, CONFIG.batchFiles)
+
+  if (!batch.length) {
+    updateAgent(def.id, { state: 'idle', task: 'No scannable files in scope', detail: source.label })
+    log({ agentId: def.id, kind: 'error', level: 'warn', text: 'No scannable code files found in target repo' })
+    return
+  }
+
+  updateAgent(def.id, {
+    state: 'working',
+    task: `Scanning ${batch.length} file${batch.length > 1 ? 's' : ''}`,
+    detail: batch.map((b) => b.path).join(', ').slice(0, 300),
+  })
+
+  const scans: ScanResult[] = []
+  for (const file of batch) {
+    try {
+      const content = await source.readFile(file.path)
+      const scan = analyzeFile(file.path, content, def.id)
+      scans.push(scan)
+      state.findings.unshift(...scan.findings)
+      if (!analyzed.has(file.path)) state.coverage.analyzed.push(file.path)
+      analyzed.add(file.path)
+      state.stats.scans += 1
+      updateAgent(def.id, {
+        findings: (state.agents[def.id]?.findings || 0) + scan.findings.length,
+      })
+    } catch (err) {
+      log({
+        agentId: def.id,
+        kind: 'error',
+        level: 'error',
+        text: `read failed ${file.path}: ${err instanceof Error ? err.message : String(err)}`,
+      })
+    }
+  }
+
+  if (state.findings.length > 600) state.findings.length = 600
+
+  const totalFindings = scans.reduce((n, s) => n + s.findings.length, 0)
+  const avgScore = Math.round(scans.reduce((n, s) => n + s.score, 0) / Math.max(1, scans.length))
+  const top = [...scans].sort((a, b) => b.score - a.score).slice(0, 3)
+
+  log({
+    agentId: def.id,
+    kind: 'scan',
+    level: totalFindings ? 'warn' : 'good',
+    text: `scanned ${scans.length} files · ${totalFindings} signals · peak ${top[0]?.score ?? 0}/100 (${verdict(top[0]?.score ?? 0)})`,
+  })
+
+  const scanDigest = scans
+    .slice(0, 6)
+    .map((s) => digest(s, 5))
+    .join('\n\n')
+    .slice(0, 5200)
+
+  const system = `You are ${def.codename}, the ${def.role} of ANTILUA's deobfuscation division.
+You work inside an underground cyberpunk office. You write terse, technical intel — no filler, no hype.
+Rules:
+- Ground every claim in the scan data you are given. Never invent file names or line numbers.
+- Prefer concrete next actions over generic advice.
+- Markdown only. No code fences around the whole answer. Max 320 words.`
+
+  const user = `TARGET REPO: ${TARGET_REPO} (branch ${CONFIG.github.branch})
+AGENT SKILL: ${def.skill}
+DUTIES: ${def.duties.join('; ')}
+
+SCAN RESULTS:
+${scanDigest}
+
+Write the report body with exactly these two sections:
+## Assessment
+2-4 sentences: what this batch is, how protected it is, and the most interesting signal.
+## Next actions
+3-5 bullets, each a concrete step for the next shift.`
+
+  let body = ''
+  let engine: Report['engine'] = 'fallback'
+  let tokens = 0
+
+  try {
+    const res = await chat(system, user)
+    body = res.text
+    tokens = res.tokens
+    engine = 'llm'
+    state.stats.llmOk += 1
+    state.llm = { status: 'ok', model: res.model, lastError: null, lastAt: Date.now() }
+    state.stats.tokens += tokens
+    updateAgent(def.id, { tokens: (state.agents[def.id]?.tokens || 0) + tokens })
+    log({ agentId: def.id, kind: 'llm', level: 'info', text: `intel drafted by ${res.model} · ${tokens} tok` })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    state.stats.llmFail += 1
+    state.llm = { status: 'error', model: CONFIG.llm.model, lastError: msg.slice(0, 200), lastAt: Date.now() }
+    log({ agentId: def.id, kind: 'error', level: 'error', text: `LLM offline, using deterministic report: ${msg.slice(0, 120)}` })
+    body = fallbackBody(def, scans)
+  }
+
+  const report = buildReport(def, scans, body, engine, tokens)
+  saveReport(report)
+  updateAgent(def.id, {
+    state: 'idle',
+    task: `Report filed · ${report.id}`,
+    detail: report.summary,
+    cycles: (state.agents[def.id]?.cycles || 0) + 1,
+    lastActionAt: Date.now(),
+  })
+  log({ agentId: def.id, kind: 'report', level: 'good', text: `filed ${report.title}` })
+}
+
+function fallbackBody(def: AgentDef, scans: ScanResult[]): string {
+  const top = [...scans].sort((a, b) => b.score - a.score)[0]
+  const kinds = new Map<string, number>()
+  for (const s of scans) for (const f of s.findings) kinds.set(f.kind, (kinds.get(f.kind) || 0) + 1)
+  const ranked = [...kinds.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4)
+  return `## Assessment
+Batch of ${scans.length} files processed by ${def.codename}. Highest protection score is ${top?.score ?? 0}/100 (${verdict(top?.score ?? 0)}) on \`${top?.file ?? 'n/a'}\`. Dominant signal classes: ${ranked.map(([k, n]) => `${k} (${n})`).join(', ') || 'none'}.
+
+## Next actions
+${ranked.slice(0, 3).map(([k]) => `- Expand the ${k} cluster: dump the surrounding table and diff it against the corpus.`).join('\n') || '- Extend coverage to the next batch of files.'}
+- Re-run the scan after any patch to confirm the score dropped.
+- Hand confirmed loaders to GHOST for the public intel commit.`
+}
+
+function buildReport(
+  def: AgentDef,
+  scans: ScanResult[],
+  body: string,
+  engine: Report['engine'],
+  tokens: number,
+): Report {
+  const at = Date.now()
+  const id = `intel-${new Date(at).toISOString().slice(0, 10).replace(/-/g, '')}-${at.toString(36).slice(-5)}`
+  const totalFindings = scans.reduce((n, s) => n + s.findings.length, 0)
+  const peak = scans.reduce((m, s) => Math.max(m, s.score), 0)
+  const rows = scans
+    .slice()
+    .sort((a, b) => b.score - a.score)
+    .map(
+      (s) =>
+        `| \`${s.file}\` | ${s.lines} | ${s.score} | ${verdict(s.score)} | ${s.findings.length} |`,
+    )
+    .join('\n')
+
+  const signals = scans
+    .flatMap((s) => s.findings.map((f) => ({ ...f, file: s.file })))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 12)
+    .map((f) => `| ${severityLabel(f.severity)} | ${f.kind} | \`${f.file}:${f.line}\` | ${f.note} |`)
+    .join('\n')
+
+  const title = `${def.codename} · ${scans.length} files · peak ${peak}/100`
+  const markdown = `# INTEL REPORT — ${def.codename}
+
+> Generated by **KANTOR-AI** · underground office of the ANTILUA deobfuscation division
+> Target: \`${TARGET_REPO}\` @ \`${CONFIG.github.branch}\`
+> Agent: **${def.codename}** (${def.role}) · Skill: \`${def.skill}\`
+> Time: ${fmtTime(at)} · Engine: \`${engine}\` · Tokens: ${tokens}
+
+## Scope
+
+| File | Lines | Score | Verdict | Signals |
+| --- | ---: | ---: | --- | ---: |
+${rows}
+
+Peak score: **${peak}/100** · Signals in batch: **${totalFindings}**
+
+## Signals
+
+| Sev | Kind | Location | Analyst note |
+| --- | --- | --- | --- |
+${signals || '| — | — | — | No signals above threshold in this batch. |'}
+
+${body.trim()}
+
+---
+*KANTOR-AI · Level −3 · generated automatically. Do not edit by hand; the next shift overwrites this file.*
+`
+
+  return {
+    id,
+    title,
+    agentId: def.id,
+    at,
+    summary: `${scans.length} files · peak ${peak}/100 · ${totalFindings} signals`,
+    markdown,
+    files: scans.map((s) => s.file),
+    findings: totalFindings,
+    engine,
+    published: false,
+  }
+}
+
+function saveReport(report: Report) {
+  const state = getState()
+  state.reports.unshift(report)
+  if (state.reports.length > 120) state.reports.length = 120
+  try {
+    const dir = path.join(CONFIG.dataDir, 'reports')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(path.join(dir, `${report.id}.md`), report.markdown)
+  } catch (err) {
+    console.error('[runtime] could not write report file', err)
+  }
+  persist()
+}
+
+async function runSynthesis(def: AgentDef): Promise<void> {
+  const state = getState()
+  const findings = state.findings.slice(0, 40)
+  const analyzed = state.coverage.analyzed.length
+  const total = state.coverage.totalFiles
+  const coverage = total ? Math.round((analyzed / total) * 100) : 0
+
+  updateAgent(def.id, {
+    state: 'working',
+    task: 'Correlating findings across shifts',
+    detail: `${findings.length} signals · ${coverage}% coverage`,
+  })
+
+  const byKind = new Map<string, Finding[]>()
+  for (const f of findings) {
+    const arr = byKind.get(f.kind) || []
+    arr.push(f)
+    byKind.set(f.kind, arr)
+  }
+  const clusterText = [...byKind.entries()]
+    .sort((a, b) => b[1].length - a[1].length)
+    .slice(0, 8)
+    .map(([kind, list]) => `${kind}: ${list.length} hits, e.g. ${list[0].file}:${list[0].line} [${list[0].severity}] ${list[0].evidence.slice(0, 90)}`)
+    .join('\n')
+
+  const system = `You are ${def.codename}, the ${def.role} of ANTILUA's deobfuscation division.
+You correlate raw findings from other analysts into one shift brief. Terse, technical, no filler.
+Markdown only, max 300 words. Never invent file names.`
+
+  const user = `TARGET: ${TARGET_REPO}
+COVERAGE: ${analyzed}/${total} files (${coverage}%)
+RECENT SIGNALS (${findings.length}):
+${clusterText || 'none yet'}
+
+Write exactly:
+## Shift summary
+3 sentences on where the crew stands.
+## Priority queue
+3-4 bullets, highest leverage first, each naming a file or cluster.`
+
+  let body = ''
+  let engine: Report['engine'] = 'fallback'
+  let tokens = 0
+  try {
+    const res = await chat(system, user)
+    body = res.text
+    tokens = res.tokens
+    engine = 'llm'
+    state.stats.llmOk += 1
+    state.stats.tokens += tokens
+    state.llm = { status: 'ok', model: res.model, lastError: null, lastAt: Date.now() }
+    updateAgent(def.id, { tokens: (state.agents[def.id]?.tokens || 0) + tokens })
+    log({ agentId: def.id, kind: 'llm', level: 'info', text: `shift brief drafted · ${tokens} tok` })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    state.stats.llmFail += 1
+    state.llm = { status: 'error', model: CONFIG.llm.model, lastError: msg.slice(0, 200), lastAt: Date.now() }
+    log({ agentId: def.id, kind: 'error', level: 'error', text: `LLM offline, brief degraded: ${msg.slice(0, 110)}` })
+    body = `## Shift summary
+Coverage is ${coverage}% (${analyzed}/${total} files). ${findings.length} signals are on the board, clustered mostly around ${[...byKind.keys()].slice(0, 3).join(', ') || 'nothing yet'}.
+
+## Priority queue
+- Continue coverage on the unanalysed files.
+- Re-check the highest severity cluster and confirm whether it is a real loader.
+- Publish the pending intel reports.`
+  }
+
+  const report: Report = {
+    id: `brief-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Date.now().toString(36).slice(-5)}`,
+    title: `${def.codename} · shift brief · ${coverage}% coverage`,
+    agentId: def.id,
+    at: Date.now(),
+    summary: `${analyzed}/${total} files · ${findings.length} signals on the board`,
+    markdown: `# SHIFT BRIEF — ${def.codename}
+
+> **KANTOR-AI** · ${fmtTime(Date.now())} · engine \`${engine}\` · tokens ${tokens}
+> Target \`${TARGET_REPO}\` · coverage ${analyzed}/${total} (${coverage}%)
+
+${body.trim()}
+
+---
+*Level −3 intel. Auto-generated.*
+`,
+    files: [],
+    findings: findings.length,
+    engine,
+    published: false,
+  }
+
+  saveReport(report)
+  updateAgent(def.id, {
+    state: 'idle',
+    task: `Brief filed · ${report.id}`,
+    detail: report.summary,
+    cycles: (state.agents[def.id]?.cycles || 0) + 1,
+    lastActionAt: Date.now(),
+  })
+  log({ agentId: def.id, kind: 'report', level: 'good', text: `filed ${report.title}` })
+}
+
+async function runPublish(def: AgentDef): Promise<void> {
+  const state = getState()
+  const pending = state.reports.filter((r) => !r.published).slice(0, 2)
+  if (!pending.length) {
+    updateAgent(def.id, {
+      state: 'idle',
+      task: 'No unpublished intel',
+      detail: 'All reports are already on GitHub',
+      cycles: (state.agents[def.id]?.cycles || 0) + 1,
+      lastActionAt: Date.now(),
+    })
+    log({ agentId: def.id, kind: 'system', level: 'info', text: 'nothing to publish, queue is clear' })
+    return
+  }
+
+  updateAgent(def.id, {
+    state: 'publishing',
+    task: `Pushing ${pending.length} report${pending.length > 1 ? 's' : ''} to GitHub`,
+    detail: `${TARGET_REPO}/${CONFIG.github.reportsDir}`,
+  })
+
+  for (const report of pending) {
+    const filePath = `${CONFIG.github.reportsDir}/${report.id}.md`
+    const result = await publishFile(filePath, report.markdown, `intel: ${report.title} [${report.agentId}]`)
+    if (result.ok) {
+      report.published = true
+      report.url = result.url
+      report.commit = result.commit
+      report.path = filePath
+      state.stats.published += 1
+      state.commits.unshift({
+        sha: result.commit || 'local',
+        message: `intel: ${report.title}`,
+        url: result.url || `https://github.com/${TARGET_REPO}`,
+        at: Date.now(),
+        files: [filePath],
+      })
+      if (state.commits.length > 40) state.commits.length = 40
+      log({ agentId: def.id, kind: 'publish', level: 'good', text: `pushed ${filePath} → ${result.commit?.slice(0, 7) || 'ok'}` })
+    } else {
+      log({ agentId: def.id, kind: 'error', level: 'error', text: `publish failed: ${result.message}` })
+      updateAgent(def.id, { detail: result.message.slice(0, 240) })
+    }
+  }
+
+  await refreshIndex(def)
+
+  updateAgent(def.id, {
+    state: 'idle',
+    task: 'Release queue processed',
+    detail: `${state.stats.published} reports live on GitHub`,
+    cycles: (state.agents[def.id]?.cycles || 0) + 1,
+    lastActionAt: Date.now(),
+  })
+  persist()
+}
+
+async function refreshIndex(def: AgentDef) {
+  const state = getState()
+  const live = state.reports.filter((r) => r.published)
+  if (!live.length) return
+  const rows = live
+    .slice(0, 80)
+    .map(
+      (r) =>
+        `| ${new Date(r.at).toISOString().slice(0, 16).replace('T', ' ')} | [${r.title}](${r.path || ''}) | ${r.agentId} | ${r.findings} | ${r.engine} |`,
+    )
+    .join('\n')
+  const md = `# ANTILUA INTEL INDEX
+
+Auto-maintained by **KANTOR-AI** (agent GHOST). Newest first.
+
+| Filed (UTC) | Report | Agent | Signals | Engine |
+| --- | --- | --- | ---: | --- |
+${rows}
+
+---
+Target: \`${TARGET_REPO}\` · reports: ${live.length}
+`
+  const res = await publishFile(`${CONFIG.github.reportsDir}/INDEX.md`, md, 'intel: refresh report index')
+  if (res.ok) {
+    log({ agentId: def.id, kind: 'publish', level: 'info', text: 'index refreshed' })
+  } else {
+    log({ agentId: def.id, kind: 'error', level: 'warn', text: `index refresh failed: ${res.message}` })
+  }
+}
+
+export async function runCycle(forceAgentId?: string): Promise<{ ok: boolean; message: string }> {
+  const state = getState()
+  if (busy) return { ok: false, message: 'cycle already running' }
+  if (state.paused && !forceAgentId) return { ok: false, message: 'runtime paused' }
+
+  busy = true
+  lastCycleAt = Date.now()
+  try {
+    const def = pickAgent(forceAgentId)
+    log({ agentId: def.id, kind: 'system', level: 'info', text: `shift start · ${def.role}` })
+    if (def.id === 'ghost') await runPublish(def)
+    else if (def.id === 'vex') await runSynthesis(def)
+    else await runAnalysis(def)
+
+    state.stats.cycles += 1
+    persist()
+    return { ok: true, message: `${def.codename} cycle complete` }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    log({ agentId: forceAgentId || 'system', kind: 'error', level: 'error', text: `cycle crashed: ${msg.slice(0, 200)}` })
+    if (forceAgentId) updateAgent(forceAgentId, { state: 'blocked', detail: msg.slice(0, 240), task: 'Cycle failed' })
+    return { ok: false, message: msg }
+  } finally {
+    busy = false
+    persist()
+  }
+}
+
+export function startRuntime() {
+  if (timer) return
+  const state = getState()
+  log({
+    agentId: 'system',
+    kind: 'system',
+    level: 'good',
+    text: `runtime armed · cycle ${Math.round(CONFIG.cycleMs / 1000)}s · source ${getSource().label}`,
+  })
+  if (!CONFIG.autorun) {
+    state.paused = true
+    log({ agentId: 'system', kind: 'system', level: 'warn', text: 'AGENT_AUTORUN=0 — runtime starts paused' })
+  }
+  timer = setInterval(() => {
+    if (busy) return
+    const s = getState()
+    if (s.paused) return
+    void runCycle()
+  }, Math.max(8000, CONFIG.cycleMs))
+  persist()
+}
+
+export function stopRuntime() {
+  if (timer) clearInterval(timer)
+  timer = null
+}
+
+export function runtimeInfo() {
+  return { busy, lastCycleAt, cursor, snapshot: publicState() }
+}

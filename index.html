@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+    <meta name="theme-color" content="#05070d" />
+    <meta name="description" content="Kantor-AI — cyberpunk underground office for the ANTILUA deobfuscation crew" />
+    <title>KANTOR//AI — ANTILUA UNDERGROUND</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      window.addEventListener('error', function (e) {
+        var d = document.getElementById('boot-err')
+        if (!d) {
+          d = document.createElement('div')
+          d.id = 'boot-err'
+          d.style.cssText =
+            'position:fixed;left:0;right:0;bottom:0;z-index:99999;background:rgba(60,8,8,.95);color:#fca5a5;font:11px monospace;padding:8px;white-space:pre-wrap;max-height:40vh;overflow:auto'
+          document.body.appendChild(d)
+        }
+        d.textContent += 'ERR: ' + (e.message || e.error) + '\n'
+      })
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
