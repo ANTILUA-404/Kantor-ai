@@ -16,7 +16,7 @@ import {
 } from './research.ts'
 import { chat } from './llm.ts'
 import { fileExists, listDir, openPullRequest, publishFiles, type RepoFile } from './github.ts'
-import { buildProposal, engineFiles, verifyProposal } from './engine.ts'
+import { buildProposal, engineFiles, engineHash, verifyProposal } from './engine.ts'
 import { analyzeStructure, summariseIr, type IrReport } from './ir.ts'
 import { getSource } from './source.ts'
 import { addWorklog, getState, log, nextId, persist, publicState, updateAgent } from './store.ts'
@@ -929,9 +929,11 @@ async function maybeProposeEngine(
   const enabled = state.research.enabled
   const signature = enabled.slice().sort().join('|') || 'baseline'
   const current = state.research.proposal
+  const files = await engineFiles()
+  const contentHash = engineHash(files)
 
   if (current && current.status === 'verified') return
-  if (current && current.status === 'published' && current.signature === signature) return
+  if (current && current.status === 'published' && current.contentHash === contentHash) return
   if (current && current.status === 'rejected' && current.signature === signature) return
   if (Date.now() - lastProposalAt < 5 * 60_000) return
 
@@ -944,7 +946,7 @@ async function maybeProposeEngine(
     text: 'engine proposal: running generated tests + corpus bench',
   })
 
-  const verdict = await verifyProposal(engineFiles(), samples)
+  const verdict = await verifyProposal(files, samples)
   if (!verdict.ok) {
     state.research.proposal = {
       id: `engine-${Date.now().toString(36)}`,
@@ -963,7 +965,11 @@ async function maybeProposeEngine(
     return
   }
 
-  const proposal = buildProposal(verdict.metrics, enabled, verdict.reason)
+  const proposal = buildProposal(verdict.metrics, enabled, verdict.reason, {
+    branch: current?.status === 'published' ? current.branch : undefined,
+    contentHash,
+    hasCli: files.some((f) => f.path === 'cli.py'),
+  })
   state.research.proposal = proposal
   log({
     agentId: def.id,
@@ -981,9 +987,10 @@ async function publishEngineProposal(def: AgentDef): Promise<boolean> {
   if (!proposal || proposal.status !== 'verified') return false
 
   updateAgent(def.id, { state: 'publishing', task: 'Opening engine PR', detail: proposal.branch })
+  const files = await engineFiles()
   const result = await openPullRequest({
     branch: proposal.branch,
-    files: engineFiles(),
+    files,
     title: proposal.title,
     body: proposal.body,
   })
@@ -1003,7 +1010,7 @@ async function publishEngineProposal(def: AgentDef): Promise<boolean> {
       kind: 'engine',
       title: `ENGINE PR #${result.number} · ${proposal.title}`,
       summary: `${proposal.metrics.samples} samples · ${proposal.metrics.literals} literals · ${proposal.metrics.identifiers} identifiers · tests pass · ${result.url}`,
-      files: engineFiles().map((f) => f.path),
+      files: files.map((f) => f.path),
       findings: 0,
       decoded: proposal.metrics.identifiers,
       payloads: 0,

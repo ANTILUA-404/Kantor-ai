@@ -70,8 +70,21 @@ pernah disentuh. Sekarang ada loop tertutup:
    (branch `anticompany/engine-<stamp>`), bukan push langsung ke `main`.
    Body PR memuat angka verifikasi; tidak ada file lama yang diubah.
 
+Patch-nya sekarang menyentuh **pipeline asli**, bukan cuma modul sampingan:
+
+- `cli.py` dapat flag `--autolearn`; setelah lift sukses, sidecar
+  `<output>.autolearn.json` ditulis di sebelah hasil (isi: literal, identifier,
+  detail fragment). Output Luau **tidak diubah**.
+- Integrasi bersifat opsional: kalau komponen gagal, lift tetap jalan.
+- PR yang sama diperbarui otomatis saat isi patch berubah (hash-based), jadi
+  tidak ada PR kembar.
+
 Hasil verifikasi nyata: 29 sample · 2.281 literal · **20 identifier** · 5 unit
-test lulus · 3.0 detik → PR #1 (6 file, +313 baris, 0 hapus).
+test lulus · 3.0 detik → **PR #1: 8 file, +384 baris, 0 hapus, 2 commit**.
+
+Dijalankan dari branch PR-nya sendiri pada sample Luraph:
+`cli.py --autolearn` → output tetap `print("hi")`, sidecar berisi 29 literal.
+Benchmark modul di korpus repo: **20 identifier** (PSU 14, MoonSec 6).
 
 Kalau nanti ECHO mengadopsi strategi baru, signature berubah dan proposal
 berikutnya otomatis dibuat. Merge tetap keputusan lo — kantor tidak pernah

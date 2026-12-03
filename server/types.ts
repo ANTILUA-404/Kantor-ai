@@ -149,6 +149,7 @@ export interface EngineProposal {
   title: string
   body: string
   metrics: EngineMetrics
+  contentHash?: string
   reason?: string
   attempts?: number
   prUrl?: string

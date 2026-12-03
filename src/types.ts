@@ -145,6 +145,7 @@ export interface OfficeState {
       branch: string
       title: string
       reason?: string
+      contentHash?: string
       prUrl?: string
       prNumber?: number
       metrics: { samples: number; literals: number; identifiers: number; tests: number; ms: number }

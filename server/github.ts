@@ -36,6 +36,19 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (raw ? JSON.parse(raw) : {}) as T
 }
 
+export async function getFile(filePath: string): Promise<string | null> {
+  if (!CONFIG.github.token) return null
+  try {
+    const res = await fetch(api(`/contents/${filePath}?ref=${CONFIG.github.branch}`), {
+      headers: { ...headers(), Accept: 'application/vnd.github.raw' },
+    })
+    if (!res.ok) return null
+    return await res.text()
+  } catch {
+    return null
+  }
+}
+
 export interface PullRequestResult {
   ok: boolean
   url?: string
@@ -67,6 +80,41 @@ export async function openPullRequest(opts: {
       (pr) => pr.head.ref.startsWith('anticompany/engine-') && pr.title.startsWith('engine: auto-learned'),
     )
     if (existing) {
+      if (existing.head.ref === opts.branch) {
+        const head = await request<{ object: { sha: string } }>('GET', `/git/ref/heads/${opts.branch}`)
+        const headCommit = await request<{ tree: { sha: string } }>('GET', `/git/commits/${head.object.sha}`)
+        const tree: Array<{ path: string; mode: string; type: string; sha: string }> = []
+        for (const file of opts.files) {
+          const blob = await request<{ sha: string }>('POST', '/git/blobs', {
+            content: Buffer.from(file.content, 'utf8').toString('base64'),
+            encoding: 'base64',
+          })
+          tree.push({ path: file.path, mode: '100644', type: 'blob', sha: blob.sha })
+        }
+        const nextTree = await request<{ sha: string }>('POST', '/git/trees', { base_tree: head.object.sha, tree })
+        if (nextTree.sha === headCommit.tree.sha) {
+          return {
+            ok: true,
+            url: existing.html_url,
+            number: existing.number,
+            branch: existing.head.ref,
+            message: `PR #${existing.number} already up to date`,
+          }
+        }
+        const next = await request<{ sha: string }>('POST', '/git/commits', {
+          message: opts.title,
+          tree: nextTree.sha,
+          parents: [head.object.sha],
+        })
+        await request('PATCH', `/git/refs/heads/${opts.branch}`, { sha: next.sha, force: false })
+        return {
+          ok: true,
+          url: existing.html_url,
+          number: existing.number,
+          branch: existing.head.ref,
+          message: `PR #${existing.number} updated (${next.sha.slice(0, 7)})`,
+        }
+      }
       return {
         ok: true,
         url: existing.html_url,
