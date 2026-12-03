@@ -1,19 +1,26 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, useOffice } from './api'
 import { Hud } from './components/Hud'
 import { CrewRail } from './components/CrewRail'
 import { Feed } from './components/Feed'
-import { Panel, type Tab } from './components/Panel'
+import { Panel, type PanelTab } from './components/Panel'
 import { AgentModal } from './components/AgentModal'
 import { Office3D } from './scene3d/Office3D'
 
 export default function App() {
   const { state, error, refresh } = useOffice(2500)
-  const [panel, setPanel] = useState<Tab | null>(null)
+  const [panel, setPanel] = useState<PanelTab | null>(null)
   const [selected, setSelected] = useState('')
   const [resetKey, setResetKey] = useState(0)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+
+  useEffect(() => {
+    const hash = window.location.hash.replace('#', '')
+    if (hash === 'boss' || hash === 'intel' || hash === 'ops' || hash === 'crew' || hash === 'sys') {
+      setPanel(hash as PanelTab)
+    }
+  }, [])
 
   const notify = (msg: string) => {
     setToast(msg)
@@ -45,6 +52,27 @@ export default function App() {
     }
   }
 
+  const setModel = async (agentId: string, provider: string, model: string) => {
+    try {
+      await api(`/api/agents/${agentId}/model`, { provider, model }, 'PATCH')
+      notify(`${agentId} → ${model}`)
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'model switch failed')
+    } finally {
+      refresh()
+    }
+  }
+
+  const markRead = async (id?: string) => {
+    try {
+      await api('/api/worklogs/read', id ? { id } : {})
+    } catch {
+      /* non-critical */
+    } finally {
+      refresh()
+    }
+  }
+
   const probe = async () => {
     try {
       const res = await api<{ ok: boolean; message: string }>('/api/probe', {})
@@ -60,11 +88,11 @@ export default function App() {
     return (
       <div className="boot">
         <div className="boot-inner">
-          <div className="boot-logo">KANTOR//AI</div>
+          <div className="boot-logo">ANTICOMPANY</div>
           <div className="boot-bar">
             <span />
           </div>
-          <div className="boot-text">ESTABLISHING UPLINK TO LEVEL −3…</div>
+          <div className="boot-text">ANTICOMPANY · ESTABLISHING UPLINK TO LEVEL −3…</div>
           {error && <div className="boot-err">{error}</div>}
         </div>
       </div>
@@ -76,7 +104,15 @@ export default function App() {
   return (
     <div className="app">
       <div className="scene">
-        <Office3D crew={state.crew} onSelect={setSelected} resetKey={resetKey} />
+        <Office3D
+          crew={state.crew}
+          unread={state.worklogs.filter((w) => !w.read).length}
+          onSelect={(id) => {
+            if (id === 'boss') setPanel('boss')
+            else setSelected(id)
+          }}
+          resetKey={resetKey}
+        />
       </div>
       <div className="fx-scanlines" />
       <div className="fx-vignette" />
@@ -85,6 +121,8 @@ export default function App() {
       <Hud
         state={state}
         onPanel={() => setPanel('crew')}
+        onBoss={() => setPanel('boss')}
+        unread={state.worklogs.filter((w) => !w.read).length}
         onTogglePause={() => control(state.paused ? 'resume' : 'pause')}
         onCycle={() => runAgent()}
         onResetView={() => setResetKey((n) => n + 1)}
@@ -104,6 +142,9 @@ export default function App() {
       </div>
 
       <div className="mobile-bar">
+        <button className="btn" onClick={() => setPanel('boss')}>
+          LAPORAN
+        </button>
         <button className="btn" onClick={() => setPanel('crew')}>
           CREW
         </button>
@@ -129,6 +170,8 @@ export default function App() {
           onReset={() => {
             if (confirm('Reset seluruh state kantor? Coverage, findings, dan report akan hilang.')) control('reset')
           }}
+          onSetModel={setModel}
+          onMarkRead={markRead}
           onRefreshCommits={async () => {
             try {
               await api('/api/commits/refresh', {})
@@ -149,6 +192,7 @@ export default function App() {
           state={state}
           onClose={() => setSelected('')}
           onRun={() => runAgent(selectedAgent.id)}
+          onSetModel={setModel}
           busy={busy}
         />
       )}

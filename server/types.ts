@@ -19,7 +19,32 @@ export interface AgentDef {
   duties: string[]
 }
 
+export interface AgentModel {
+  provider: string
+  model: string
+}
+
+export interface Worklog {
+  id: string
+  agentId: string
+  at: number
+  kind: 'scan' | 'brief' | 'publish'
+  title: string
+  summary: string
+  files: string[]
+  findings: number
+  decoded: number
+  payloads: number
+  artifacts: string[]
+  tokens: number
+  model: string
+  durationMs: number
+  read: boolean
+  reportId?: string
+}
+
 export interface AgentView extends AgentDef {
+  model: AgentModel
   state: AgentState
   task: string
   detail: string
@@ -51,6 +76,8 @@ export interface Report {
   files: string[]
   findings: number
   engine: 'llm' | 'fallback'
+  decoded: number
+  artifacts: string[]
   published: boolean
   url?: string
   commit?: string
@@ -105,10 +132,12 @@ export interface Coverage {
 
 export interface OfficeState {
   bootedAt: number
+  engineVersion: string
   paused: boolean
   agents: Record<string, Omit<AgentView, keyof AgentDef> & { id: string }>
   findings: Finding[]
   reports: Report[]
+  worklogs: Worklog[]
   commits: CommitInfo[]
   activity: ActivityItem[]
   coverage: Coverage

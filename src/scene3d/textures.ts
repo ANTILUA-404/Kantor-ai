@@ -157,16 +157,16 @@ export function screenTexture(): THREE.Texture {
     ctx.stroke()
   }
 
-  ctx.font = '700 74px "Courier New", monospace'
+  ctx.font = '700 66px "Courier New", monospace'
   ctx.fillStyle = '#7ff3ff'
   ctx.shadowColor = '#22d3ee'
   ctx.shadowBlur = 26
-  ctx.fillText('ANTILUA // DEOBF DIVISION', 48, 116)
+  ctx.fillText('ANTICOMPANY // DEOBF DIVISION', 84, 114)
   ctx.shadowBlur = 0
 
   ctx.font = '400 30px "Courier New", monospace'
   ctx.fillStyle = '#f472b6'
-  ctx.fillText('LEVEL −3  ·  UNDERGROUND  ·  SHIFT 03:00–11:00', 52, 168)
+  ctx.fillText('LEVEL −3  ·  UNDERGROUND  ·  BOSS: ANTILUA', 52, 168)
 
   ctx.strokeStyle = 'rgba(34,211,238,0.5)'
   ctx.lineWidth = 2
@@ -179,6 +179,7 @@ export function screenTexture(): THREE.Texture {
     ['TARGET', 'ANTILUA-DEOBFUSCATOR'],
     ['MODE', 'CONTINUOUS STATIC ANALYSIS'],
     ['CREW', 'KURO / NYX / ZERO / VEX / GHOST'],
+    ['BOSS', 'ANTILUA — REPORTS INBOX'],
     ['STATUS', 'NOMINAL — INTAKE OPEN'],
   ]
   ctx.font = '400 30px "Courier New", monospace'

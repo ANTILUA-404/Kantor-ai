@@ -37,10 +37,12 @@ function Controls() {
 
 export function Office3D({
   crew,
+  unread,
   onSelect,
   resetKey,
 }: {
   crew: AgentView[]
+  unread: number
   onSelect: (id: string) => void
   resetKey: number
 }) {
@@ -66,7 +68,7 @@ export function Office3D({
       <color attach="background" args={['#04060b']} />
       <fog attach="fog" args={['#04060b', 20, 52]} />
       <Controls />
-      <Bunker crew={crew} onSelect={onSelect} />
+      <Bunker crew={crew} unread={unread} onSelect={onSelect} />
       {crew.map((agent, index) => (
         <AgentAvatar key={agent.id} agent={agent} index={index} onSelect={onSelect} />
       ))}

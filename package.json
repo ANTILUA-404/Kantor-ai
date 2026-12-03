@@ -2,7 +2,7 @@
   "name": "kantor-ai",
   "version": "1.0.0",
   "private": true,
-  "description": "Kantor-AI: cyberpunk underground office for the ANTILUA deobfuscation crew",
+  "description": "ANTICOMPANY: cyberpunk underground deobfuscation office for ANTILUA",
   "type": "module",
   "engines": {
     "node": ">=20"

@@ -4,6 +4,7 @@ import { ROOM, RACKS, LAMPS, STATIONS } from './layout'
 import { concreteTexture, floorDecalTexture, gratingTexture, hazardTexture, signTexture } from './textures'
 import {
   BigScreen,
+  BossDesk,
   Cables,
   CeilingLamp,
   Chair,
@@ -70,7 +71,7 @@ function Shell() {
       </mesh>
 
       {/* structural ribs on the back wall */}
-      {[-11, -5.5, 0, 5.5, 11].map((x) => (
+      {[-12.7, -9.4, 9.4, 12.7].map((x) => (
         <mesh key={x} position={[x, ROOM.height / 2, ROOM.minZ + 0.14]}>
           <boxGeometry args={[0.34, ROOM.height, 0.28]} />
           <meshStandardMaterial color="#151b25" metalness={0.5} roughness={0.6} />
@@ -140,7 +141,15 @@ function Shell() {
   )
 }
 
-export function Bunker({ crew, onSelect }: { crew: import('../types').AgentView[]; onSelect: (id: string) => void }) {
+export function Bunker({
+  crew,
+  unread,
+  onSelect,
+}: {
+  crew: import('../types').AgentView[]
+  unread: number
+  onSelect: (id: string) => void
+}) {
   return (
     <group>
       <Shell />
@@ -153,6 +162,7 @@ export function Bunker({ crew, onSelect }: { crew: import('../types').AgentView[
 
       <BigScreen />
       <HoloTable />
+      <BossDesk unread={unread} onSelect={onSelect} />
       <Elevator />
       <Cables />
 

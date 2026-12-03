@@ -2,11 +2,12 @@ import path from 'node:path'
 import fs from 'node:fs'
 import express from 'express'
 import { CONFIG, TARGET_REPO } from './config.ts'
-import { loadState, getState, log, persist, publicState, resetState } from './store.ts'
+import { loadState, getState, log, markWorklogRead, persist, publicState, resetState, updateAgent } from './store.ts'
 import { startRuntime, runCycle, runtimeInfo } from './runtime.ts'
 import { probe } from './llm.ts'
 import { recentCommits } from './github.ts'
 import { resetSource, getSource } from './source.ts'
+import { getProviders, invalidateModels, listModels } from './providers.ts'
 
 loadState()
 
@@ -66,12 +67,53 @@ app.post('/api/control', (req, res) => {
   res.json({ ok: true, state: publicState() })
 })
 
-app.post('/api/probe', async (_req, res) => {
-  const result = await probe()
+app.get('/api/models', async (_req, res) => {
+  try {
+    const models = await listModels()
+    res.json({ providers: getProviders().map((p) => ({ id: p.id, name: p.name, core: p.core })), models })
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
+  }
+})
+
+app.patch('/api/agents/:id/model', (req, res) => {
+  const state = getState()
+  const agent = state.agents[req.params.id]
+  if (!agent) {
+    res.status(404).json({ error: 'unknown agent' })
+    return
+  }
+  const provider = String(req.body?.provider || '')
+  const model = String(req.body?.model || '')
+  if (!provider || !model) {
+    res.status(400).json({ error: 'provider and model are required' })
+    return
+  }
+  updateAgent(req.params.id, { model: { provider, model } })
+  log({ agentId: req.params.id, kind: 'system', level: 'info', text: `model switched to ${provider}/${model}` })
+  persist(true)
+  res.json({ ok: true, agent: state.agents[req.params.id] })
+})
+
+app.post('/api/models/refresh', (_req, res) => {
+  invalidateModels()
+  res.json({ ok: true })
+})
+
+app.post('/api/worklogs/read', (req, res) => {
+  const id = typeof req.body?.id === 'string' ? req.body.id : undefined
+  markWorklogRead(id)
+  res.json({ ok: true })
+})
+
+app.post('/api/probe', async (req, res) => {
+  const providerId = typeof req.body?.providerId === 'string' ? req.body.providerId : undefined
+  const model = typeof req.body?.model === 'string' ? req.body.model : undefined
+  const result = await probe(providerId, model)
   const state = getState()
   state.llm = {
     status: result.ok ? 'ok' : 'error',
-    model: CONFIG.llm.model,
+    model: model || CONFIG.llm.model,
     lastError: result.ok ? null : result.message,
     lastAt: Date.now(),
   }
@@ -79,7 +121,7 @@ app.post('/api/probe', async (_req, res) => {
     agentId: 'system',
     kind: 'llm',
     level: result.ok ? 'good' : 'error',
-    text: result.ok ? `LLM link verified (${CONFIG.llm.model})` : `LLM probe failed: ${result.message.slice(0, 140)}`,
+    text: result.ok ? `LLM link verified (${result.message})` : `LLM probe failed: ${result.message.slice(0, 140)}`,
   })
   persist()
   res.json(result)

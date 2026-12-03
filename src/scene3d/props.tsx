@@ -572,3 +572,75 @@ export function Dust({ count = 420 }: { count?: number }) {
     </points>
   )
 }
+
+/* --------------------------------------------------------------- boss desk */
+
+export function BossDesk({ unread, onSelect }: { unread: number; onSelect: (id: string) => void }) {
+  const plate = useMemo(() => nameplateTexture('ANTILUA', 'BOSS', '#f472b6'), [])
+  const screen = useMemo(() => screenTexture(), [])
+  const papers = Math.min(8, unread)
+  const rot = Math.atan2(8.2, 7.4)
+
+  return (
+    <group position={[-8.2, 0, -7.4]} rotation={[0, rot, 0]}>
+      <group
+        onClick={(e) => {
+          e.stopPropagation()
+          onSelect('boss')
+        }}
+        onPointerOver={() => {
+          document.body.style.cursor = 'pointer'
+        }}
+        onPointerOut={() => {
+          document.body.style.cursor = 'default'
+        }}
+      >
+        {/* raised platform */}
+        <RBox position={[0, 0.09, 0.2]} size={[4.8, 0.18, 3.3]} color="#0b1018" metalness={0.6} roughness={0.5} />
+        <Neon position={[0, 0.19, 1.86]} size={[4.6, 0.02, 0.02]} color="#f472b6" opacity={0.7} />
+        <Neon position={[-2.36, 0.19, 0.2]} size={[0.02, 0.02, 3.2]} color="#22d3ee" opacity={0.4} />
+        <Neon position={[2.36, 0.19, 0.2]} size={[0.02, 0.02, 3.2]} color="#22d3ee" opacity={0.4} />
+
+        {/* desk */}
+        <RBox position={[0, 0.98, 0.55]} size={[2.9, 0.09, 1.15]} color="#2a2233" metalness={0.5} roughness={0.45} />
+        <RBox position={[0, 0.93, 0.55]} size={[2.8, 0.04, 1.05]} color="#141018" />
+        <Neon position={[0, 1.03, 1.14]} size={[2.86, 0.02, 0.02]} color="#f472b6" opacity={0.9} />
+        <RBox position={[-1.3, 0.5, 0.55]} size={[0.08, 0.9, 1.0]} color="#1a1420" />
+        <RBox position={[1.3, 0.5, 0.55]} size={[0.08, 0.9, 1.0]} color="#1a1420" />
+
+        {/* monitors facing the boss */}
+        {[-0.72, 0.72].map((x) => (
+          <group key={x} position={[x, 1.03, 0.2]} rotation={[0, Math.PI, 0]}>
+            <RBox position={[0, 0.34, 0]} size={[1.06, 0.64, 0.05]} color="#080b10" />
+            <mesh position={[0, 0.34, 0.031]}>
+              <planeGeometry args={[0.99, 0.57]} />
+              <meshBasicMaterial map={screen} toneMapped={false} />
+            </mesh>
+            <Neon position={[0, -0.02, 0.03]} size={[0.95, 0.012, 0.01]} color="#f472b6" opacity={0.8} />
+          </group>
+        ))}
+
+        {/* report stack — grows with unread reports */}
+        {Array.from({ length: papers }).map((_, i) => (
+          <mesh key={i} position={[-1.02, 1.05 + i * 0.025, 0.86]} rotation={[0, i * 0.14, 0]}>
+            <boxGeometry args={[0.42, 0.02, 0.3]} />
+            <meshStandardMaterial color="#d8dee8" roughness={0.9} metalness={0} />
+          </mesh>
+        ))}
+        {papers > 0 && <Glow position={[-1.02, 1.12, 0.86]} scale={[0.9, 0.9]} color="#f472b6" opacity={0.22} />}
+
+        {/* chair */}
+        <RBox position={[0, 0.55, -0.5]} size={[0.55, 0.08, 0.55]} color="#1a1420" />
+        <RBox position={[0, 0.9, -0.76]} size={[0.55, 0.6, 0.08]} color="#1a1420" />
+
+        {/* signage */}
+        <mesh position={[0, 3.05, -0.1]}>
+          <planeGeometry args={[2.6, 0.55]} />
+          <meshBasicMaterial map={plate} transparent toneMapped={false} />
+        </mesh>
+        <Glow position={[0, 2.2, 0.4]} scale={[3.4, 2.2]} color="#f472b6" opacity={0.1} />
+        <pointLight position={[0, 1.6, 0.6]} color="#f472b6" intensity={7} distance={6} decay={2} />
+      </group>
+    </group>
+  )
+}

@@ -36,8 +36,8 @@ function priorityOf(file: string): number {
   for (let i = 0; i < PRIORITY_DIRS.length; i += 1) {
     if (lower.startsWith(`${PRIORITY_DIRS[i].toLowerCase()}/`)) score += (PRIORITY_DIRS.length - i) * 10
   }
-  if (lower.includes('corpus')) score -= 40
-  if (lower.includes('_recovery')) score -= 25
+  if (lower.includes('corpus')) score += 150
+  if (lower.includes('_recovery')) score -= 5
   if (lower.includes('test')) score -= 10
   if (lower.endsWith('.luau')) score += 3
   return score

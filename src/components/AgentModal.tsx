@@ -1,17 +1,20 @@
 import { fmtDate } from '../api'
 import type { AgentView, PublicState } from '../types'
+import { ModelSelect } from './ModelSelect'
 
 export function AgentModal({
   agent,
   state,
   onClose,
   onRun,
+  onSetModel,
   busy,
 }: {
   agent: AgentView
   state: PublicState
   onClose: () => void
   onRun: () => void
+  onSetModel: (agentId: string, provider: string, model: string) => void
   busy: boolean
 }) {
   const reports = state.reports.filter((r) => r.agentId === agent.id).slice(0, 3)
@@ -48,6 +51,9 @@ export function AgentModal({
           <div>
             <div className="ops-label">SKILL</div>
             <div className="skill-badge">@{agent.skill}</div>
+            <div style={{ marginTop: 12 }}>
+              <ModelSelect agent={agent} onSave={onSetModel} />
+            </div>
             <div className="ops-label" style={{ marginTop: 14 }}>
               TELEMETRY
             </div>

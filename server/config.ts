@@ -59,6 +59,8 @@ export const CONFIG = {
   },
 }
 
+export const ENGINE_VERSION = '2.0.1'
+
 export const TARGET_REPO = `${CONFIG.github.owner}/${CONFIG.github.repo}`
 
 export function ensureDirs() {

@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { CONFIG, ensureDirs, TARGET_REPO } from './config.ts'
+import { CONFIG, ENGINE_VERSION, ensureDirs, TARGET_REPO } from './config.ts'
 import { AGENTS } from './agents.ts'
+import { coreModel, coreProvider } from './providers.ts'
 import type { ActivityItem, AgentView, OfficeState, PublicState } from './types.ts'
 
 const STATE_FILE = () => path.join(CONFIG.dataDir, 'state.json')
@@ -9,6 +10,7 @@ const STATE_FILE = () => path.join(CONFIG.dataDir, 'state.json')
 function emptyAgent(id: string): OfficeState['agents'][string] {
   return {
     id,
+    model: { provider: coreProvider()?.id || 'antilua', model: coreModel() },
     state: 'idle',
     task: 'Standing by',
     detail: '',
@@ -24,10 +26,12 @@ export function initialState(): OfficeState {
   for (const a of AGENTS) agents[a.id] = emptyAgent(a.id)
   return {
     bootedAt: Date.now(),
+    engineVersion: ENGINE_VERSION,
     paused: false,
     agents,
     findings: [],
     reports: [],
+    worklogs: [],
     commits: [],
     activity: [
       {
@@ -63,13 +67,34 @@ export function loadState() {
       const parsed = JSON.parse(raw) as OfficeState
       // merge forward-compatible: keep fresh agent defs, restore runtime fields
       state = { ...initialState(), ...parsed }
-      state.agents = { ...initialState().agents, ...(parsed.agents || {}) }
+      const defaults = initialState().agents
+      state.agents = { ...defaults }
+      for (const [id, runtime] of Object.entries(parsed.agents || {})) {
+        state.agents[id] = {
+          ...(defaults[id] || { id }),
+          ...runtime,
+          model: runtime?.model || defaults[id]?.model || { provider: 'antilua', model: CONFIG.llm.model },
+        }
+      }
       state.paused = Boolean(parsed.paused)
       state.findings = Array.isArray(parsed.findings) ? parsed.findings.slice(0, 600) : []
       state.reports = Array.isArray(parsed.reports) ? parsed.reports.slice(0, 120) : []
+      state.worklogs = Array.isArray(parsed.worklogs) ? parsed.worklogs.slice(0, 300) : []
       state.commits = Array.isArray(parsed.commits) ? parsed.commits.slice(0, 60) : []
       state.activity = Array.isArray(parsed.activity) ? parsed.activity.slice(0, 250) : []
       state.coverage.analyzed = Array.isArray(parsed.coverage?.analyzed) ? parsed.coverage.analyzed : []
+      if (parsed.engineVersion !== ENGINE_VERSION) {
+        state.coverage.analyzed = []
+        state.engineVersion = ENGINE_VERSION
+        state.activity.unshift({
+          id: nextId('act'),
+          at: Date.now(),
+          agentId: 'system',
+          kind: 'system',
+          level: 'warn',
+          text: `engine upgraded to v${ENGINE_VERSION} — coverage reset, corpus will be re-scanned with deobf`,
+        })
+      }
     }
   } catch (err) {
     console.error('[store] failed to load state, starting fresh:', err)
@@ -116,6 +141,25 @@ export function log(item: Omit<ActivityItem, 'id' | 'at'> & { at?: number }) {
   state.activity.unshift(entry)
   if (state.activity.length > 250) state.activity.length = 250
   return entry
+}
+
+export function addWorklog(entry: Omit<import('./types.ts').Worklog, 'id' | 'at' | 'read'>) {
+  const worklog: import('./types.ts').Worklog = {
+    ...entry,
+    id: nextId('log'),
+    at: Date.now(),
+    read: false,
+  }
+  state.worklogs.unshift(worklog)
+  if (state.worklogs.length > 300) state.worklogs.length = 300
+  return worklog
+}
+
+export function markWorklogRead(id?: string) {
+  for (const item of state.worklogs) {
+    if (!id || item.id === id) item.read = true
+  }
+  persist()
 }
 
 export function updateAgent(id: string, patch: Partial<OfficeState['agents'][string]>) {

@@ -1,8 +1,41 @@
 export type AgentState = 'idle' | 'working' | 'publishing' | 'blocked' | 'offline'
 export type Severity = 'info' | 'low' | 'medium' | 'high' | 'critical'
 
+export interface ModelOption {
+  provider: string
+  providerName: string
+  model: string
+  free: boolean
+  core: boolean
+}
+
+export interface AgentModel {
+  provider: string
+  model: string
+}
+
+export interface Worklog {
+  id: string
+  agentId: string
+  at: number
+  kind: 'scan' | 'brief' | 'publish'
+  title: string
+  summary: string
+  files: string[]
+  findings: number
+  decoded: number
+  payloads: number
+  artifacts: string[]
+  tokens: number
+  model: string
+  durationMs: number
+  read: boolean
+  reportId?: string
+}
+
 export interface AgentView {
   id: string
+  model: AgentModel
   codename: string
   role: string
   skill: string
@@ -42,6 +75,8 @@ export interface Report {
   files: string[]
   findings: number
   engine: 'llm' | 'fallback'
+  decoded: number
+  artifacts: string[]
   published: boolean
   url?: string
   commit?: string
@@ -71,6 +106,7 @@ export interface OfficeState {
   agents: Record<string, Partial<AgentView>>
   findings: Finding[]
   reports: Report[]
+  worklogs: Worklog[]
   commits: CommitInfo[]
   activity: ActivityItem[]
   coverage: { totalFiles: number; analyzed: string[]; lastSyncAt: number | null; source: string }

@@ -1,9 +1,17 @@
 import { CONFIG } from './config.ts'
+import { coreModel, getProvider, type ProviderConfig } from './providers.ts'
 
 export interface LlmResult {
   text: string
   tokens: number
   model: string
+  provider: string
+}
+
+export interface ChatOptions {
+  providerId?: string
+  model?: string
+  maxTokens?: number
 }
 
 interface ChatResponse {
@@ -18,15 +26,21 @@ interface ChatResponse {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function callModel(model: string, system: string, user: string, maxTokens: number): Promise<LlmResult> {
+async function callModel(
+  provider: ProviderConfig,
+  model: string,
+  system: string,
+  user: string,
+  maxTokens: number,
+): Promise<LlmResult> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), CONFIG.llm.timeoutMs)
   try {
-    const res = await fetch(`${CONFIG.llm.baseUrl}/chat/completions`, {
+    const res = await fetch(`${provider.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${CONFIG.llm.apiKey}`,
+        Authorization: `Bearer ${provider.apiKey}`,
       },
       body: JSON.stringify({
         model,
@@ -34,7 +48,7 @@ async function callModel(model: string, system: string, user: string, maxTokens:
           { role: 'system', content: system },
           { role: 'user', content: user },
         ],
-        temperature: 0.55,
+        temperature: 0.5,
         top_p: 0.9,
         max_tokens: maxTokens,
         stream: false,
@@ -58,6 +72,7 @@ async function callModel(model: string, system: string, user: string, maxTokens:
       text,
       tokens: json.usage?.total_tokens || Math.ceil((system.length + user.length + text.length) / 4),
       model: json.model || model,
+      provider: provider.id,
     }
   } finally {
     clearTimeout(timer)
@@ -65,27 +80,38 @@ async function callModel(model: string, system: string, user: string, maxTokens:
 }
 
 /**
- * Free routers rate-limit aggressively (429 / "cache-only admission").
- * Try the primary model twice, then each fallback once, then give up —
- * the caller degrades to a deterministic report.
+ * Every employee can run a different model. Free routers rate-limit hard
+ * (429 / "cache-only admission"), so we retry the chosen model, then fall
+ * back to the core ANTILUA model before degrading to a deterministic report.
  */
-export async function chat(system: string, user: string, maxTokens = CONFIG.llm.maxTokens): Promise<LlmResult> {
-  if (!CONFIG.llm.apiKey) throw new Error('LLM_API_KEY is not set')
+export async function chat(system: string, user: string, options: ChatOptions = {}): Promise<LlmResult> {
+  const provider = getProvider(options.providerId || '')
+  if (!provider) throw new Error('no LLM provider configured')
+  const primaryModel = options.model || (provider.core ? coreModel() : coreModel())
+  const maxTokens = options.maxTokens || CONFIG.llm.maxTokens
 
-  const models = [CONFIG.llm.model, ...CONFIG.llm.fallbackModels]
+  const attempts: Array<{ provider: ProviderConfig; model: string; tries: number }> = [
+    { provider, model: primaryModel, tries: 2 },
+  ]
+  for (const fallback of CONFIG.llm.fallbackModels) {
+    if (fallback !== primaryModel) attempts.push({ provider, model: fallback, tries: 1 })
+  }
+  const core = getProvider('antilua') || provider
+  if (core.id !== provider.id || primaryModel !== coreModel()) {
+    attempts.push({ provider: core, model: coreModel(), tries: 1 })
+  }
+
   let lastError: unknown = null
-
-  for (let i = 0; i < models.length; i += 1) {
-    const attempts = i === 0 ? 2 : 1
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
+  for (const attempt of attempts) {
+    for (let i = 0; i < attempt.tries; i += 1) {
       try {
-        return await callModel(models[i], system, user, maxTokens)
+        return await callModel(attempt.provider, attempt.model, system, user, maxTokens)
       } catch (err) {
         lastError = err
         const msg = err instanceof Error ? err.message : String(err)
-        const retryable = /429|500|502|503|504|timeout|aborted|fetch failed|empty/i.test(msg)
-        if (!retryable) throw err
-        if (attempt < attempts - 1) await sleep(2500 + attempt * 2500)
+        const retryable = /429|500|502|503|504|timeout|aborted|fetch failed|empty|capacity/i.test(msg)
+        if (!retryable) break
+        if (i < attempt.tries - 1) await sleep(2000 + i * 2500)
       }
     }
   }
@@ -93,10 +119,14 @@ export async function chat(system: string, user: string, maxTokens = CONFIG.llm.
   throw lastError instanceof Error ? lastError : new Error(String(lastError))
 }
 
-export async function probe(): Promise<{ ok: boolean; message: string }> {
+export async function probe(providerId?: string, model?: string): Promise<{ ok: boolean; message: string }> {
   try {
-    const res = await chat('You are a health probe. Reply with exactly: OK', 'probe', 24)
-    return { ok: true, message: `${res.model} · ${res.text.slice(0, 30)}` }
+    const res = await chat('You are a health probe. Reply with exactly: OK', 'probe', {
+      providerId,
+      model,
+      maxTokens: 24,
+    })
+    return { ok: true, message: `${res.provider}/${res.model} · ${res.text.slice(0, 30)}` }
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) }
   }

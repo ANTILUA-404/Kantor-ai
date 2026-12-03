@@ -1,10 +1,201 @@
 import { useMemo, useState } from 'react'
 import { fmtDate, pct } from '../api'
-import type { AgentView, PublicState, Report } from '../types'
+import type { AgentView, PublicState, Report, Worklog } from '../types'
+import { ModelSelect } from './ModelSelect'
 
-type Tab = 'crew' | 'intel' | 'ops' | 'sys'
+export type Tab = 'crew' | 'boss' | 'intel' | 'ops' | 'sys'
 
 const SEV_ORDER = ['critical', 'high', 'medium', 'low', 'info']
+
+const KIND_LABEL: Record<Worklog['kind'], string> = {
+  scan: 'SCAN',
+  brief: 'BRIEF',
+  publish: 'PUSH',
+}
+
+function BossTab({
+  state,
+  onMarkRead,
+}: {
+  state: PublicState
+  onMarkRead: (id?: string) => void
+}) {
+  const [selected, setSelected] = useState<string | null>(null)
+  const [filter, setFilter] = useState('all')
+  const unread = state.worklogs.filter((w) => !w.read).length
+
+  const list = useMemo(() => {
+    const items = filter === 'all' ? state.worklogs : state.worklogs.filter((w) => w.agentId === filter)
+    return items.slice(0, 120)
+  }, [state.worklogs, filter])
+
+  const active = state.worklogs.find((w) => w.id === selected) || list[0]
+  const report = active?.reportId ? state.reports.find((r) => r.id === active.reportId) : undefined
+  const nameOf = (id: string) => state.crew.find((a) => a.id === id)?.codename || id.toUpperCase()
+  const colorOf = (id: string) => state.crew.find((a) => a.id === id)?.color || '#22d3ee'
+
+  return (
+    <div className="boss-layout">
+      <div className="boss-head">
+        <div>
+          <div className="ops-label">REPORTS TO</div>
+          <div className="boss-name">ANTILUA <span className="boss-role">// BOSS</span></div>
+        </div>
+        <div className="boss-stats">
+          <div>
+            <span className="boss-num">{state.worklogs.length}</span>
+            <span className="boss-cap">LAPORAN</span>
+          </div>
+          <div>
+            <span className="boss-num warn">{unread}</span>
+            <span className="boss-cap">BELUM DIBACA</span>
+          </div>
+          <div>
+            <span className="boss-num good">{state.reports.reduce((n, r) => n + (r.decoded || 0), 0)}</span>
+            <span className="boss-cap">STRING DIPULIHKAN</span>
+          </div>
+          <div>
+            <span className="boss-num">{state.stats.published}</span>
+            <span className="boss-cap">DI-PUSH</span>
+          </div>
+        </div>
+        <div className="boss-actions">
+          <select className="select" value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="all">SEMUA KARYAWAN</option>
+            {state.crew.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.codename}
+              </option>
+            ))}
+          </select>
+          <button className="btn btn-small" onClick={() => onMarkRead()} disabled={!unread}>
+            TANDAI SEMUA DIBACA
+          </button>
+        </div>
+      </div>
+
+      <div className="boss-grid">
+        <div className="boss-list">
+          {list.map((item) => (
+            <button
+              key={item.id}
+              className={`worklog ${item.read ? '' : 'unread'} ${active?.id === item.id ? 'active' : ''}`}
+              style={{ ['--accent' as string]: colorOf(item.agentId) }}
+              onClick={() => {
+                setSelected(item.id)
+                if (!item.read) onMarkRead(item.id)
+              }}
+            >
+              <span className="worklog-dot" />
+              <div className="worklog-top">
+                <span className="worklog-agent">{nameOf(item.agentId)}</span>
+                <span className={`worklog-kind k-${item.kind}`}>{KIND_LABEL[item.kind]}</span>
+                <span className="worklog-time">{fmtDate(item.at)}</span>
+              </div>
+              <div className="worklog-title">{item.title}</div>
+              <div className="worklog-meta">
+                <span>{item.findings} signals</span>
+                <span>{item.decoded} strings</span>
+                <span>{item.artifacts.length} artifacts</span>
+                <span>{Math.round(item.durationMs / 1000)}s</span>
+              </div>
+            </button>
+          ))}
+          {!list.length && <div className="empty">Belum ada laporan. Jalankan satu shift.</div>}
+        </div>
+
+        <div className="boss-detail">
+          {active ? (
+            <>
+              <div className="boss-detail-head">
+                <div>
+                  <div className="ops-label">LAPORAN KERJA</div>
+                  <h3>{active.title}</h3>
+                </div>
+                <span className={`worklog-kind k-${active.kind}`}>{KIND_LABEL[active.kind]}</span>
+              </div>
+
+              <div className="boss-kv">
+                <div>
+                  <span>Karyawan</span>
+                  <strong style={{ color: colorOf(active.agentId) }}>{nameOf(active.agentId)}</strong>
+                </div>
+                <div>
+                  <span>Waktu</span>
+                  <strong>{fmtDate(active.at)}</strong>
+                </div>
+                <div>
+                  <span>Model</span>
+                  <strong className="mono-small">{active.model}</strong>
+                </div>
+                <div>
+                  <span>Durasi</span>
+                  <strong>{Math.round(active.durationMs / 1000)}s</strong>
+                </div>
+                <div>
+                  <span>Token</span>
+                  <strong>{active.tokens}</strong>
+                </div>
+                <div>
+                  <span>Signals</span>
+                  <strong>{active.findings}</strong>
+                </div>
+                <div>
+                  <span>Strings recovered</span>
+                  <strong className="good">{active.decoded}</strong>
+                </div>
+                <div>
+                  <span>Payloads</span>
+                  <strong>{active.payloads}</strong>
+                </div>
+              </div>
+
+              <p className="boss-summary">{active.summary}</p>
+
+              {!!active.files.length && (
+                <>
+                  <div className="ops-label">FILE DISENTUH</div>
+                  <div className="boss-files">
+                    {active.files.map((f) => (
+                      <code key={f}>{f}</code>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {!!active.artifacts.length && (
+                <>
+                  <div className="ops-label">ARTIFACT</div>
+                  <div className="boss-files">
+                    {active.artifacts.map((a) => (
+                      <code key={a}>{a}</code>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {report && (
+                <div className="boss-report">
+                  <div className="report-view-head">
+                    <span>{report.id}</span>
+                    {report.url && (
+                      <a href={report.url} target="_blank" rel="noreferrer">
+                        OPEN ON GITHUB ↗
+                      </a>
+                    )}
+                  </div>
+                  <pre>{report.markdown.slice(0, 4000)}</pre>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="empty">Pilih laporan.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export function Panel({
   state,
@@ -15,6 +206,8 @@ export function Panel({
   onProbe,
   onReset,
   onRefreshCommits,
+  onSetModel,
+  onMarkRead,
   busy,
 }: {
   state: PublicState
@@ -25,11 +218,14 @@ export function Panel({
   onProbe: () => void
   onReset: () => void
   onRefreshCommits: () => void
+  onSetModel: (agentId: string, provider: string, model: string) => void
+  onMarkRead: (id?: string) => void
   busy: boolean
 }) {
   const [reportId, setReportId] = useState<string | null>(null)
   const [sev, setSev] = useState<string>('all')
   const report = state.reports.find((r) => r.id === reportId) || state.reports[0]
+  const unread = state.worklogs.filter((w) => !w.read).length
 
   const findings = useMemo(() => {
     const list = sev === 'all' ? state.findings : state.findings.filter((f) => f.severity === sev)
@@ -43,13 +239,13 @@ export function Panel({
       <div className="panel" onClick={(e) => e.stopPropagation()}>
         <div className="panel-head">
           <div className="panel-title">
-            <span className="panel-kicker">KANTOR//AI · MISSION CONTROL</span>
+            <span className="panel-kicker">ANTICOMPANY · MISSION CONTROL</span>
             <h2>UNDERGROUND OPS</h2>
           </div>
           <nav className="tabs">
-            {(['crew', 'intel', 'ops', 'sys'] as Tab[]).map((t) => (
+            {(['crew', 'boss', 'intel', 'ops', 'sys'] as Tab[]).map((t) => (
               <button key={t} className={`tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
-                {t.toUpperCase()}
+                {t === 'boss' ? `LAPORAN${unread ? ` (${unread})` : ''}` : t.toUpperCase()}
               </button>
             ))}
           </nav>
@@ -80,6 +276,7 @@ export function Panel({
                     <span>{agent.tokens} tok</span>
                   </div>
                   <div className="agent-task">{agent.task}</div>
+                  <ModelSelect agent={agent} onSave={onSetModel} />
                   <button className="btn btn-small" disabled={busy} onClick={() => onRunAgent(agent.id)}>
                     RUN SHIFT
                   </button>
@@ -87,6 +284,8 @@ export function Panel({
               ))}
             </div>
           )}
+
+          {tab === 'boss' && <BossTab state={state} onMarkRead={onMarkRead} />}
 
           {tab === 'intel' && (
             <div className="intel-layout">
@@ -132,7 +331,7 @@ export function Panel({
                     >
                       <span className="report-title">{r.title}</span>
                       <span className="report-meta">
-                        {fmtDate(r.at)} · {r.engine}
+                        {fmtDate(r.at)} · {r.engine} · {r.decoded || 0} strings
                         {r.published ? ' · LIVE' : ' · QUEUED'}
                       </span>
                     </button>
@@ -193,8 +392,8 @@ export function Panel({
                   <strong>{state.reports.filter((r) => !r.published).length}</strong>
                 </div>
                 <div className="ops-row">
-                  <span>Total scans</span>
-                  <strong>{state.stats.scans}</strong>
+                  <span>Strings recovered</span>
+                  <strong className="good">{state.reports.reduce((n, r) => n + (r.decoded || 0), 0)}</strong>
                 </div>
                 <button className="btn btn-small" onClick={onRefreshCommits}>
                   REFRESH COMMITS
@@ -248,7 +447,7 @@ export function Panel({
               <div className="sys-card">
                 <div className="ops-label">LLM LINK</div>
                 <div className="ops-row">
-                  <span>Model</span>
+                  <span>Core model</span>
                   <strong className="mono-small">{state.config.model}</strong>
                 </div>
                 <div className="ops-row">
@@ -265,15 +464,15 @@ export function Panel({
                 </div>
                 {state.llm.lastError && <div className="err-box">{state.llm.lastError}</div>}
                 <button className="btn btn-small" onClick={onProbe}>
-                  TEST LLM LINK
+                  TEST CORE LINK
                 </button>
               </div>
 
               <div className="sys-card">
                 <div className="ops-label">DANGER ZONE</div>
                 <p className="sys-note">
-                  Reset menghapus coverage, findings, report, dan commit log di memori + data/state.json. Repo GitHub
-                  tidak disentuh.
+                  Reset menghapus coverage, findings, report, worklog, dan commit log di memori + data/state.json. Repo
+                  GitHub tidak disentuh.
                 </p>
                 <button className="btn btn-small btn-warn" onClick={onReset}>
                   RESET STATE
@@ -287,4 +486,4 @@ export function Panel({
   )
 }
 
-export type { Tab }
+export type { Tab as PanelTab }

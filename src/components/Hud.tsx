@@ -5,6 +5,8 @@ import type { PublicState } from '../types'
 interface Props {
   state: PublicState
   onPanel: () => void
+  onBoss: () => void
+  unread: number
   onTogglePause: () => void
   onCycle: () => void
   onResetView: () => void
@@ -21,7 +23,7 @@ function Chip({ label, value, tone = 'cyan' }: { label: string; value: string | 
   )
 }
 
-export function Hud({ state, onPanel, onTogglePause, onCycle, onResetView, busy, error }: Props) {
+export function Hud({ state, onPanel, onBoss, unread, onTogglePause, onCycle, onResetView, busy, error }: Props) {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000)
@@ -37,11 +39,11 @@ export function Hud({ state, onPanel, onTogglePause, onCycle, onResetView, busy,
       <div className="hud-brand">
         <div className="brand-mark">
           <span className="brand-bracket">[</span>
-          <span className="brand-name">KANTOR//AI</span>
+          <span className="brand-name">ANTICOMPANY</span>
           <span className="brand-bracket">]</span>
         </div>
         <div className="brand-sub">
-          ANTILUA UNDERGROUND <span className="dim">·</span> LEVEL −3 <span className="dim">·</span>{' '}
+          ANTILUA · DEOBF DIVISION <span className="dim">·</span> LEVEL −3 <span className="dim">·</span>{' '}
           <span className={state.paused ? 'paused' : 'live'}>{state.paused ? 'PAUSED' : 'LIVE'}</span>
         </div>
       </div>
@@ -52,6 +54,10 @@ export function Hud({ state, onPanel, onTogglePause, onCycle, onResetView, busy,
         <Chip label="SIGNALS" value={state.findings.length} tone="amber" />
         <Chip label="HIGH" value={critical} tone="magenta" />
         <Chip label="PUSHED" value={state.stats.published} tone="cyan" />
+        <button className={`chip chip-btn ${unread ? 'chip-magenta' : 'chip-dim'}`} onClick={onBoss}>
+          <span className="chip-label">LAPORAN</span>
+          <span className="chip-value">{unread ? `${unread} BARU` : 'BOS'}</span>
+        </button>
         <Chip label="UPTIME" value={fmtDuration(state.uptimeMs)} tone="dim" />
       </div>
 
