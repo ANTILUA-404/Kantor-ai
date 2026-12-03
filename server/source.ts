@@ -97,20 +97,29 @@ class LocalSource implements Source {
 
 /* ----------------------------------------------------------------- github */
 
+interface RepoInfo {
+  default_branch?: string
+  private?: boolean
+  size?: number
+  message?: string
+}
+
 class GithubSource implements Source {
   mode = 'github' as const
   label: string
   private cache = new Map<string, string>()
   private tree: FileMeta[] | null = null
+  private branch: string | null = null
+  private info: RepoInfo | null = null
 
   constructor() {
-    this.label = `github:${CONFIG.github.owner}/${CONFIG.github.repo}@${CONFIG.github.branch}`
+    this.label = `github:${CONFIG.github.owner}/${CONFIG.github.repo}`
   }
 
   private headers(): Record<string, string> {
     const h: Record<string, string> = {
       Accept: 'application/vnd.github+json',
-      'User-Agent': 'kantor-ai',
+      'User-Agent': 'anticompany',
       'X-GitHub-Api-Version': '2022-11-28',
     }
     if (CONFIG.github.token) h.Authorization = `Bearer ${CONFIG.github.token}`
@@ -121,10 +130,30 @@ class GithubSource implements Source {
     return `https://api.github.com/repos/${CONFIG.github.owner}/${CONFIG.github.repo}${pathname}`
   }
 
-  async listCodeFiles(): Promise<FileMeta[]> {
-    if (this.tree) return this.tree
-    const res = await fetch(this.api(`/git/trees/${CONFIG.github.branch}?recursive=1`), { headers: this.headers() })
-    if (!res.ok) throw new Error(`GitHub tree ${res.status}: ${(await res.text()).slice(0, 180)}`)
+  private async repoInfo(): Promise<RepoInfo | null> {
+    if (this.info) return this.info
+    try {
+      const res = await fetch(this.api(''), { headers: this.headers() })
+      if (res.ok) this.info = (await res.json()) as RepoInfo
+    } catch {
+      /* offline — caller falls back to the configured branch */
+    }
+    return this.info
+  }
+
+  private async candidates(): Promise<string[]> {
+    const refs = [CONFIG.github.branch]
+    const info = await this.repoInfo()
+    if (info?.default_branch && !refs.includes(info.default_branch)) refs.push(info.default_branch)
+    return refs
+  }
+
+  private async fromTree(ref: string): Promise<FileMeta[] | null> {
+    const res = await fetch(this.api(`/git/trees/${encodeURIComponent(ref)}?recursive=1`), {
+      headers: this.headers(),
+    })
+    if (res.status === 404 || res.status === 409 || res.status === 422) return null
+    if (!res.ok) throw new Error(`GitHub tree ${res.status} for ${ref}: ${(await res.text()).slice(0, 160)}`)
     const json = (await res.json()) as { tree?: Array<{ path: string; type: string; size?: number }> }
     const files: FileMeta[] = []
     for (const node of json.tree || []) {
@@ -133,22 +162,79 @@ class GithubSource implements Source {
       if (!CODE_EXT.has(ext)) continue
       const size = node.size || 0
       if (size === 0 || size > CONFIG.maxFileBytes) continue
-      const segments = node.path.split('/')
-      if (segments.some((s) => SKIP_DIRS.has(s))) continue
+      if (node.path.split('/').some((s) => SKIP_DIRS.has(s))) continue
       files.push({ path: node.path, size, ext })
     }
-    this.tree = files.sort(
-      (a, b) => priorityOf(b.path) - priorityOf(a.path) || a.path.localeCompare(b.path),
+    this.branch = ref
+    return files.sort((a, b) => priorityOf(b.path) - priorityOf(a.path) || a.path.localeCompare(b.path))
+  }
+
+  /** Last resort: walk the contents API when the tree endpoint is unavailable. */
+  private async fromContents(ref: string): Promise<FileMeta[]> {
+    const out: FileMeta[] = []
+    const walk = async (dir: string, depth: number) => {
+      if (depth > 5 || out.length > 3000) return
+      const encoded = encodeURIComponent(dir).replace(/%2F/g, '/')
+      const res = await fetch(this.api(`/contents/${encoded}?ref=${encodeURIComponent(ref)}`), {
+        headers: this.headers(),
+      })
+      if (!res.ok) return
+      const json = (await res.json()) as unknown
+      if (!Array.isArray(json)) return
+      for (const item of json as Array<{ type: string; name: string; path: string; size?: number }>) {
+        if (item.type === 'dir') {
+          if (SKIP_DIRS.has(item.name)) continue
+          await walk(item.path, depth + 1)
+        } else if (item.type === 'file') {
+          const ext = extOf(item.name)
+          if (!CODE_EXT.has(ext)) continue
+          const size = item.size || 0
+          if (!size || size > CONFIG.maxFileBytes) continue
+          out.push({ path: item.path, size, ext })
+        }
+      }
+    }
+    await walk('', 0)
+    this.branch = ref
+    return out.sort((a, b) => priorityOf(b.path) - priorityOf(a.path) || a.path.localeCompare(b.path))
+  }
+
+  async listCodeFiles(): Promise<FileMeta[]> {
+    if (this.tree) return this.tree
+    const refs = await this.candidates()
+    for (const ref of refs) {
+      const files = await this.fromTree(ref)
+      if (files && files.length) {
+        this.tree = files
+        return files
+      }
+    }
+    for (const ref of refs) {
+      const files = await this.fromContents(ref)
+      if (files.length) {
+        this.tree = files
+        return files
+      }
+    }
+    const info = await this.repoInfo()
+    throw new Error(
+      `no readable code in ${CONFIG.github.owner}/${CONFIG.github.repo} (refs tried: ${refs.join(', ')}, default: ${info?.default_branch || 'unknown'}, size: ${info?.size ?? '?'}KB)`,
     )
-    return this.tree
   }
 
   async readFile(file: string): Promise<string> {
     const cached = this.cache.get(file)
     if (cached !== undefined) return cached
-    const res = await fetch(this.api(`/contents/${encodeURIComponent(file).replace(/%2F/g, '/')}?ref=${CONFIG.github.branch}`), {
+    const ref = this.branch || CONFIG.github.branch
+    const encoded = encodeURIComponent(file).replace(/%2F/g, '/')
+    let res = await fetch(this.api(`/contents/${encoded}?ref=${encodeURIComponent(ref)}`), {
       headers: { ...this.headers(), Accept: 'application/vnd.github.raw' },
     })
+    if (res.status === 404 && ref !== CONFIG.github.branch) {
+      res = await fetch(this.api(`/contents/${encoded}?ref=${encodeURIComponent(CONFIG.github.branch)}`), {
+        headers: { ...this.headers(), Accept: 'application/vnd.github.raw' },
+      })
+    }
     if (!res.ok) throw new Error(`GitHub read ${res.status} for ${file}`)
     const text = await res.text()
     this.cache.set(file, text)

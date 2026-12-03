@@ -103,7 +103,15 @@ async function runAnalysis(def: AgentDef): Promise<void> {
   })
   log({ agentId: def.id, kind: 'system', level: 'info', text: `sync ${TARGET_REPO} via ${source.mode}` })
 
-  const all = await source.listCodeFiles()
+  let all: Awaited<ReturnType<typeof source.listCodeFiles>>
+  try {
+    all = await source.listCodeFiles()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    updateAgent(def.id, { state: 'blocked', task: 'Repository unreachable', detail: msg.slice(0, 240) })
+    log({ agentId: def.id, kind: 'error', level: 'error', text: `source unavailable, retrying next shift: ${msg.slice(0, 180)}` })
+    return
+  }
   state.coverage.totalFiles = all.length
   state.coverage.source = source.mode
   state.coverage.lastSyncAt = Date.now()
@@ -112,7 +120,12 @@ async function runAnalysis(def: AgentDef): Promise<void> {
   const analyzed = new Set(state.coverage.analyzed)
   const pool = all.filter((f) => (allowed.length ? allowed.includes(f.ext) : true))
   const pending = pool.filter((f) => !analyzed.has(f.path))
-  const batch = (pending.length ? pending : pool).slice(0, CONFIG.batchFiles)
+  const lastScanned = state.coverage.lastScanned || {}
+  const batch = (
+    pending.length
+      ? pending
+      : [...pool].sort((a, b) => (lastScanned[a.path] || 0) - (lastScanned[b.path] || 0))
+  ).slice(0, CONFIG.batchFiles)
 
   if (!batch.length) {
     updateAgent(def.id, { state: 'idle', task: 'No scannable files in scope', detail: source.label })
@@ -137,6 +150,7 @@ async function runAnalysis(def: AgentDef): Promise<void> {
       state.findings.unshift(...scan.findings)
       if (!analyzed.has(file.path)) state.coverage.analyzed.push(file.path)
       analyzed.add(file.path)
+      state.coverage.lastScanned[file.path] = Date.now()
       state.stats.scans += 1
       updateAgent(def.id, { findings: (state.agents[def.id]?.findings || 0) + scan.findings.length })
 
@@ -665,6 +679,38 @@ export async function runCycle(forceAgentId?: string): Promise<{ ok: boolean; me
   }
 }
 
+let watchdog: NodeJS.Timeout | null = null
+let loopRunning = false
+let nextRunAt = 0
+
+/**
+ * Self-scheduling loop: a crash, a 404, a dead provider or a slow LLM can never
+ * stop the office. Every tick reschedules itself, and a watchdog revives the
+ * loop if a tick is ever lost.
+ */
+async function tick() {
+  if (loopRunning) return
+  loopRunning = true
+  try {
+    const s = getState()
+    if (!s.paused) await runCycle()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    log({ agentId: 'system', kind: 'error', level: 'error', text: `tick failed, continuing: ${msg.slice(0, 180)}` })
+  } finally {
+    loopRunning = false
+    schedule(CONFIG.cycleMs)
+  }
+}
+
+function schedule(delayMs: number) {
+  if (timer) clearTimeout(timer)
+  nextRunAt = Date.now() + Math.max(4000, delayMs)
+  timer = setTimeout(() => {
+    void tick()
+  }, Math.max(4000, delayMs))
+}
+
 export function startRuntime() {
   if (timer) return
   const state = getState()
@@ -678,20 +724,27 @@ export function startRuntime() {
     state.paused = true
     log({ agentId: 'system', kind: 'system', level: 'warn', text: 'AGENT_AUTORUN=0 — runtime starts paused' })
   }
-  timer = setInterval(() => {
-    if (busy) return
+  schedule(4000)
+  if (watchdog) clearInterval(watchdog)
+  watchdog = setInterval(() => {
     const s = getState()
     if (s.paused) return
-    void runCycle()
-  }, Math.max(8000, CONFIG.cycleMs))
+    if (loopRunning) return
+    if (Date.now() - lastCycleAt > CONFIG.cycleMs * 4 + 60_000) {
+      log({ agentId: 'system', kind: 'system', level: 'warn', text: 'watchdog: no cycle detected, restarting loop' })
+      schedule(1000)
+    }
+  }, 30_000)
   persist()
 }
 
 export function stopRuntime() {
-  if (timer) clearInterval(timer)
+  if (timer) clearTimeout(timer)
+  if (watchdog) clearInterval(watchdog)
   timer = null
+  watchdog = null
 }
 
 export function runtimeInfo() {
-  return { busy, lastCycleAt, cursor, snapshot: publicState() }
+  return { busy, lastCycleAt, cursor, nextRunAt, paused: getState().paused, snapshot: publicState() }
 }

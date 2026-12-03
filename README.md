@@ -32,6 +32,18 @@ recovered/<nama-file>/
 Artifact ini ikut di-commit ke repo target bersama report-nya — satu commit
 per publish, bukan commit terpisah-pisah.
 
+## Ketahanan (tidak bisa mati)
+
+- **Sumber repo tahan 404**: coba `GITHUB_BRANCH` → `default_branch` dari API →
+  fallback walk `/contents`. Kalau repo benar-benar tidak bisa dibaca, agent
+  ditandai `BLOCKED`, laporan error masuk activity, dan shift berikutnya retry —
+  bukan `cycle crashed`.
+- **Loop self-scheduling**: tiap tick menjadwalkan tick berikutnya di `finally`,
+  jadi error/LLM timeout/rate-limit tidak pernah menghentikan kantor.
+- **Watchdog**: kalau tidak ada cycle selama ±4 interval, loop di-restart otomatis.
+- **LRU rescan**: setelah semua file pernah dianalisis, batch berikutnya diambil
+  dari file yang paling lama tidak disentuh — bukan mengulang 6 file pertama.
+
 ## Karyawan
 
 | Agent | Peran | Skill | Kerjaan nyata |

@@ -126,6 +126,7 @@ export interface ScanResult {
 export interface Coverage {
   totalFiles: number
   analyzed: string[]
+  lastScanned: Record<string, number>
   lastSyncAt: number | null
   source: 'local' | 'github' | 'none'
 }

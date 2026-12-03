@@ -43,7 +43,7 @@ export function initialState(): OfficeState {
         text: `Bunker online. Target: ${TARGET_REPO}. Awaiting first cycle.`,
       },
     ],
-    coverage: { totalFiles: 0, analyzed: [], lastSyncAt: null, source: 'none' },
+    coverage: { totalFiles: 0, analyzed: [], lastScanned: {}, lastSyncAt: null, source: 'none' },
     stats: { cycles: 0, tokens: 0, scans: 0, published: 0, llmOk: 0, llmFail: 0, lastPublishAt: null },
     llm: { status: 'unknown', model: CONFIG.llm.model, lastError: null, lastAt: null },
     target: {
@@ -83,8 +83,10 @@ export function loadState() {
       state.commits = Array.isArray(parsed.commits) ? parsed.commits.slice(0, 60) : []
       state.activity = Array.isArray(parsed.activity) ? parsed.activity.slice(0, 250) : []
       state.coverage.analyzed = Array.isArray(parsed.coverage?.analyzed) ? parsed.coverage.analyzed : []
+      state.coverage.lastScanned = parsed.coverage?.lastScanned || {}
       if (parsed.engineVersion !== ENGINE_VERSION) {
         state.coverage.analyzed = []
+        state.coverage.lastScanned = {}
         state.engineVersion = ENGINE_VERSION
         state.activity.unshift({
           id: nextId('act'),
