@@ -15,7 +15,8 @@
     "start": "tsx server/index.ts",
     "typecheck": "tsc --noEmit",
     "bench": "tsx scripts/bench.ts",
-    "test:deobf": "tsx scripts/test-deobf.ts"
+    "test:deobf": "tsx scripts/test-deobf.ts",
+    "refmap": "tsx scripts/refmap.ts"
   },
   "dependencies": {
     "@react-three/fiber": "^9.1.2",

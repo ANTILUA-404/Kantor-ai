@@ -1,0 +1,107 @@
+{
+  "file": "dump.readable.luau",
+  "bytes": 187709,
+  "lines": 5342,
+  "functions": [
+    "return_values",
+    "call_stack",
+    "createDumperInterface",
+    "getDumpFileLength",
+    "formatByteCount",
+    "hoverInBackgroundA",
+    "hoverOutBackgroundA",
+    "hoverInBackgroundB",
+    "hoverOutBackgroundB",
+    "hoverInBackgroundC",
+    "hoverOutBackgroundC",
+    "hoverInBackgroundD",
+    "hoverOutBackgroundD",
+    "hoverInBackgroundE",
+    "hoverOutBackgroundE",
+    "hoverInText",
+    "hoverOutText",
+    "refreshDumpStatus",
+    "clearDumpFile",
+    "showNotification",
+    "beginWindowDrag",
+    "trackWindowDrag",
+    "moveWindowByPointer",
+    "endWindowDrag",
+    "scheduleCaptureRefresh",
+    "stopCapture",
+    "finishCaptureStatus",
+    "startCapture",
+    "onHookButton",
+    "confirmOverwrite",
+    "cancelOverwrite",
+    "dismissNotification",
+    "animateCaptureIndicator",
+    "setCaptureStatus",
+    "captureLoadstringInput",
+    "executeRemoteSource",
+    "destroyNotification",
+    "fetchRemoteSource"
+  ],
+  "services": [],
+  "classes": [
+    "ScreenGui",
+    "Frame",
+    "TextLabel",
+    "TextButton",
+    "TextBox",
+    "UICorner",
+    "UIStroke"
+  ],
+  "enumHints": [
+    "EasingStyle",
+    "EasingDirection",
+    "Font",
+    "TextXAlignment",
+    "UserInputType"
+  ],
+  "behaviors": [
+    "loadstring-hook",
+    "remote-fetch",
+    "ui-overlay",
+    "anti-tamper"
+  ],
+  "remoteUrls": [],
+  "detected": [
+    {
+      "severity": "critical",
+      "kind": "vm-dispatcher",
+      "line": 4958
+    },
+    {
+      "severity": "critical",
+      "kind": "dumper-behavior",
+      "line": 3970
+    },
+    {
+      "severity": "high",
+      "kind": "env-manipulation",
+      "line": 3970
+    },
+    {
+      "severity": "high",
+      "kind": "loader-hook",
+      "line": 3970
+    },
+    {
+      "severity": "medium",
+      "kind": "remote-fetch",
+      "line": 234
+    },
+    {
+      "severity": "low",
+      "kind": "long-function",
+      "line": 44
+    },
+    {
+      "severity": "low",
+      "kind": "ui-overlay",
+      "line": 234
+    }
+  ],
+  "score": 100
+}

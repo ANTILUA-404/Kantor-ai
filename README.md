@@ -207,6 +207,23 @@ bash scripts/deploy-railway.sh
 | `POST /api/control` | `pause` / `resume` / `reset` / `sync` |
 | `POST /api/probe` | tes koneksi model |
 
+## Reference: loadstring dumper
+
+`reference/dump.readable.luau` adalah hasil recovery statis dari sebuah
+**loadstring dumper** (`loadstring dumper by 2zvh`) — bukan env logger dan bukan
+VM interpreter. Dari file ini analyzer dapat aturan perilaku baru:
+
+| Rule | Severity | Bukti |
+| --- | --- | --- |
+| `dumper-behavior` | critical | `getgenv()` + `.loadstring =` + `HttpGet` |
+| `loader-hook` | high | `loadstring` diganti process-wide |
+| `remote-fetch` | medium | `game:HttpGet` lalu `loadstring(response)` |
+| `ui-overlay` | low | `ScreenGui` / `TextButton` |
+
+Dijalankan pada file itu: **100/100**, 7 findings. Peta API-nya di
+`reference/dump.api.json` (38 fungsi, 7 class GUI). Detail + batasan:
+[`reference/README.md`](reference/README.md).
+
 ## Keamanan
 
 - `.env` di-gitignore; token tidak pernah masuk report/artifact.

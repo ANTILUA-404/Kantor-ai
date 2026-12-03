@@ -162,6 +162,50 @@ const RULES: Rule[] = [
   },
 ]
 
+interface BehaviorRule {
+  id: string
+  kind: string
+  severity: Severity
+  weight: number
+  note: string
+  test: (src: string) => boolean
+}
+
+const BEHAVIOR_RULES: BehaviorRule[] = [
+  {
+    id: 'dumper',
+    kind: 'dumper-behavior',
+    severity: 'critical',
+    weight: 32,
+    note: 'Hooks loadstring through getgenv and pulls remote code — a script-dumper/exfiltration pattern.',
+    test: (s) => /getgenv\b/.test(s) && /\.loadstring\s*=/.test(s) && /HttpGet|HttpGetAsync|request\s*\(/.test(s),
+  },
+  {
+    id: 'loadstring-hook',
+    kind: 'loader-hook',
+    severity: 'high',
+    weight: 20,
+    note: 'Replaces loadstring in the shared environment. Every chunk in the process can be intercepted.',
+    test: (s) => /getgenv\b/.test(s) && /\.loadstring\s*=/.test(s),
+  },
+  {
+    id: 'remote-fetch',
+    kind: 'remote-fetch',
+    severity: 'medium',
+    weight: 10,
+    note: 'Fetches code or config over HTTP at runtime. The remote payload is not in this file.',
+    test: (s) => /HttpGetAsync|HttpGet\s*\(|request\s*\(\s*\{/.test(s),
+  },
+  {
+    id: 'ui-overlay',
+    kind: 'ui-overlay',
+    severity: 'low',
+    weight: 4,
+    note: 'Builds a ScreenGui overlay. Usually a control panel or a dumper interface.',
+    test: (s) => /["']ScreenGui["']/.test(s),
+  },
+]
+
 const BLOB_RULES: Array<{ re: RegExp; kind: string; severity: Severity; weight: number; note: string }> = [
   {
     re: /[A-Za-z0-9+/]{240,}={0,2}/g,
@@ -281,6 +325,21 @@ export function analyzeFile(file: string, content: string, agentId: string): Sca
       add(defs[i], 'long-function', 'low', lines[defs[i] - 1]?.trim().slice(0, 140) || '', `Function spans ~${span} lines. Split it before patching, or the diff will be unreviewable.`)
       break
     }
+  }
+
+  for (const behavior of BEHAVIOR_RULES) {
+    if (!behavior.test(content)) continue
+    const match = content.search(
+      behavior.id === 'dumper' || behavior.id === 'loadstring-hook' ? /getgenv\b/ : /HttpGet|ScreenGui/,
+    )
+    score += behavior.weight
+    add(
+      match >= 0 ? lineAt(content, match) : 1,
+      behavior.kind,
+      behavior.severity,
+      match >= 0 ? snippet(content, match) : behavior.id,
+      behavior.note,
+    )
   }
 
   const stringLiterals = [...content.matchAll(/"([^"\n]{24,})"|'([^'\n]{24,})'/g)]
