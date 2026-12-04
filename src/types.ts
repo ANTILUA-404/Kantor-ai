@@ -18,7 +18,7 @@ export interface Worklog {
   id: string
   agentId: string
   at: number
-  kind: 'scan' | 'brief' | 'publish' | 'research' | 'engine'
+  kind: 'scan' | 'brief' | 'publish' | 'research' | 'engine' | 'qa'
   title: string
   summary: string
   files: string[]
@@ -147,6 +147,14 @@ export interface OfficeState {
       title: string
       reason?: string
       contentHash?: string
+      qa?: {
+        approved: boolean
+        at: number
+        summary: string
+        added: number
+        removed: number
+        checks: Array<{ id: string; label: string; ok: boolean; detail: string }>
+      }
       prUrl?: string
       prNumber?: number
       metrics: { samples: number; literals: number; identifiers: number; tests: number; ms: number }

@@ -35,14 +35,12 @@ function ringStation(id: string, deg: number): Station {
 }
 
 /** Six desks on an even hexagon, every operator facing the holo table. */
-export const STATIONS: Station[] = [
-  ringStation('vex', 0),
-  ringStation('echo', 60),
-  ringStation('ghost', 120),
-  ringStation('kuro', 180),
-  ringStation('nyx', 240),
-  ringStation('zero', 300),
-]
+const ORDER = ['vex', 'echo', 'ghost', 'kuro', 'nyx', 'zero', 'warden']
+
+/** Every agent gets an evenly spaced desk facing the holo table. */
+export const STATIONS: Station[] = ORDER.map((id, index) =>
+  ringStation(id, (360 / ORDER.length) * index),
+)
 
 export const HOLO = { x: 0, z: -0.4 }
 
@@ -71,6 +69,7 @@ export const ROUTES: Record<string, Array<[number, number]>> = {
   vex: [[10.8, 0.6], [6.4, 4.4], [1.6, 0.8], [7.2, 0]],
   echo: [[4.4, 7.4], [-2.6, 7.6], [1.0, 2.8], [3.6, 6.23]],
   ghost: [[-4.4, 7.4], [-9.6, 5.0], [-1.4, 2.2], [-3.6, 6.23]],
+  warden: [[0.4, -4.2], [4.6, -5.4], [-2.2, -2.6], [0, -6.6]],
 }
 
 export const WALKABLE = {

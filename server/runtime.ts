@@ -17,6 +17,8 @@ import {
 import { chat } from './llm.ts'
 import { fileExists, fileMatches, listDir, openPullRequest, publishFiles, type RepoFile } from './github.ts'
 import { buildProposal, engineFiles, engineHash, verifyProposal } from './engine.ts'
+import { reviewProposal } from './qa.ts'
+import { saveSnapshot } from './snapshot.ts'
 import { analyzeStructure, summariseIr, type IrReport } from './ir.ts'
 import { extractPattern, patternArtifacts, type PatternRecord } from './patterns.ts'
 import { getSource } from './source.ts'
@@ -1082,6 +1084,7 @@ async function publishEngineProposal(def: AgentDef): Promise<boolean> {
   const state = getState()
   const proposal = state.research.proposal
   if (!proposal || proposal.status !== 'verified') return false
+  if (!proposal.qa?.approved) return false
 
   updateAgent(def.id, { state: 'publishing', task: 'Opening engine PR', detail: proposal.branch })
   const files = await engineFiles()
@@ -1141,6 +1144,74 @@ async function publishEngineProposal(def: AgentDef): Promise<boolean> {
   })
   persist(true)
   return false
+}
+
+/* ---------------------------------------------------------------------- QA */
+
+async function runQa(def: AgentDef): Promise<void> {
+  const state = getState()
+  const proposal = state.research.proposal
+
+  if (!proposal || proposal.status !== 'verified') {
+    updateAgent(def.id, {
+      state: 'idle',
+      task: proposal ? `Nothing to review · ${proposal.status}` : 'No patch awaiting review',
+      detail: 'Engine proposals land here before GHOST may publish',
+      cycles: (state.agents[def.id]?.cycles || 0) + 1,
+      lastActionAt: Date.now(),
+    })
+    return
+  }
+
+  updateAgent(def.id, { state: 'working', task: 'Reviewing engine patch', detail: proposal.branch })
+  log({ agentId: def.id, kind: 'system', level: 'info', text: 'QA review: re-deriving diff, secrets, compile + tests' })
+
+  const files = await engineFiles()
+  const review = await reviewProposal(files, {
+    identifiers: proposal.metrics.identifiers,
+    samples: proposal.metrics.samples,
+  })
+
+  proposal.qa = review
+  if (!review.approved) {
+    proposal.status = 'rejected'
+    proposal.reason = review.summary
+    log({ agentId: def.id, kind: 'error', level: 'warn', text: `QA blocked patch · ${review.summary}` })
+  } else {
+    log({
+      agentId: def.id,
+      kind: 'system',
+      level: 'good',
+      text: `QA approved · +${review.added}/-${review.removed} · ${review.checks.length} checks`,
+    })
+  }
+
+  addWorklog({
+    agentId: def.id,
+    kind: 'qa',
+    title: `QA ${review.approved ? 'APPROVED' : 'BLOCKED'} · ${proposal.title}`,
+    summary: `${review.summary} · ${review.checks.filter((c) => c.ok).length}/${review.checks.length} checks · ${review.checks
+      .filter((c) => !c.ok)
+      .map((c) => c.id)
+      .join(', ') || 'all green'}`,
+    files: files.map((f) => f.path),
+    findings: review.checks.filter((c) => !c.ok).length,
+    decoded: proposal.metrics.identifiers,
+    payloads: 0,
+    artifacts: [],
+    tokens: 0,
+    model: 'local:qa',
+    durationMs: 0,
+  })
+
+  updateAgent(def.id, {
+    state: 'idle',
+    task: review.approved ? 'Patch approved for release' : 'Patch blocked',
+    detail: review.summary,
+    cycles: (state.agents[def.id]?.cycles || 0) + 1,
+    lastActionAt: Date.now(),
+  })
+  persist(true)
 }
 
 /* ----------------------------------------------------------------- publish */
@@ -1363,6 +1434,7 @@ async function execute(def: AgentDef): Promise<{ ok: boolean; message: string }>
   try {
     log({ agentId: def.id, kind: 'system', level: 'info', text: `shift start · ${def.role}` })
     if (def.id === 'ghost') await runPublish(def)
+    else if (def.id === 'warden') await runQa(def)
     else if (def.id === 'echo') await runResearch(def)
     else if (def.id === 'vex') await runSynthesis(def)
     else await runAnalysis(def)
@@ -1379,6 +1451,7 @@ async function execute(def: AgentDef): Promise<{ ok: boolean; message: string }>
     inFlight.delete(def.id)
     busy = inFlight.size > 0
     persist()
+    void saveSnapshot()
   }
 }
 

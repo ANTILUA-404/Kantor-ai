@@ -9,6 +9,7 @@ import { recentCommits } from './github.ts'
 import { resetSource, getSource } from './source.ts'
 import { getProviders, invalidateModels, listModels } from './providers.ts'
 import { cleanData, getCacheStats } from './maintenance.ts'
+import { restoreSnapshot, saveSnapshot } from './snapshot.ts'
 
 loadState()
 
@@ -185,7 +186,11 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   res.status(500).json({ error: err instanceof Error ? err.message : 'internal error' })
 })
 
-startRuntime()
+void restoreSnapshot().finally(() => startRuntime())
+
+process.on('SIGTERM', () => {
+  void Promise.race([saveSnapshot(true), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(0))
+})
 
 app.listen(CONFIG.port, CONFIG.host, () => {
   console.log(`[kantor-ai] listening on http://${CONFIG.host}:${CONFIG.port}`)

@@ -28,7 +28,7 @@ export interface HandlerRef {
 
 export interface DispatchInfo {
   line: number
-  kind: 'while-true' | 'repeat' | 'goto-loop'
+  kind: 'while-true' | 'repeat' | 'goto-loop' | 'state-machine'
   comparisons: number
   snippet: string
 }
@@ -53,6 +53,7 @@ export interface IrReport {
     pools: ConstantPool[]
     opcodeTable: { line: number; entries: number; min: number; max: number } | null
     handlers: HandlerRef[]
+    states: { variable: string; count: number; values: number[] } | null
     handlerCoverage: number
     feasibility: number
     reasons: string[]
@@ -243,6 +244,26 @@ function functionPools(src: string): ConstantPool[] {
 
 /* --------------------------------------------------------------- dispatch */
 
+/** Flattened scripts dispatch on a state variable (`if Cz == 52 then ...`). */
+function findStateMachine(src: string): { variable: string; count: number; values: number[]; line: number } | null {
+  const byVar = new Map<string, { values: Set<number>; line: number }>()
+  for (const match of src.matchAll(/\b([A-Za-z_]\w*)\s*==\s*(\d+)/g)) {
+    const name = match[1]
+    const value = Number(match[2])
+    const entry = byVar.get(name) || { values: new Set<number>(), line: lineAt(src, match.index ?? 0) }
+    entry.values.add(value)
+    byVar.set(name, entry)
+  }
+  let best: { variable: string; count: number; values: number[]; line: number } | null = null
+  for (const [variable, entry] of byVar) {
+    if (entry.values.size < 8) continue
+    if (!best || entry.values.size > best.count) {
+      best = { variable, count: entry.values.size, values: [...entry.values].sort((a, b) => a - b), line: entry.line }
+    }
+  }
+  return best
+}
+
 function findDispatch(src: string): DispatchInfo | null {
   const loops = [
     { kind: 'while-true' as const, re: /while\s+true\s+do/g },
@@ -270,6 +291,66 @@ function findDispatch(src: string): DispatchInfo | null {
 }
 
 /* --------------------------------------------------------------- handlers */
+
+
+/**
+ * Function-array VMs (IronBrew-style) store handlers as a table of closures
+ * rather than `if op == N` chains. Walk balanced braces and index every
+ * top-level `function` entry so the opcode -> handler map exists at all.
+ */
+function functionTableHandlers(src: string): HandlerRef[] {
+  const out: HandlerRef[] = []
+  for (const match of src.matchAll(/=\s*\{/g)) {
+    const open = (match.index ?? 0) + match[0].length - 1
+    let depth = 0
+    let i = open
+    let entryStart = open + 1
+    let index = 0
+    const entries: Array<{ index: number; line: number; snippet: string }> = []
+
+    while (i < src.length) {
+      const ch = src[i]
+      if (ch === '{') depth += 1
+      else if (ch === '}') {
+        depth -= 1
+        if (depth === 0) {
+          const body = src.slice(entryStart, i)
+          if (/\bfunction\b/.test(body)) {
+            index += 1
+            entries.push({ index, line: lineAt(src, entryStart), snippet: snippet(src, entryStart, 60) })
+          }
+          break
+        }
+      } else if (ch === ',' && depth === 1) {
+        const body = src.slice(entryStart, i)
+        const explicit = /^\s*\[\s*(\d+)\s*\]\s*=/.exec(body)
+        if (/\bfunction\b/.test(body)) {
+          index += 1
+          entries.push({
+            index: explicit ? Number(explicit[1]) : index,
+            line: lineAt(src, entryStart),
+            snippet: snippet(src, entryStart, 60),
+          })
+        }
+        entryStart = i + 1
+      }
+      i += 1
+    }
+
+    if (entries.length >= 8) {
+      for (const entry of entries) {
+        out.push({
+          opcode: entry.index,
+          line: entry.line,
+          name: `table[${entry.index}]`,
+          snippet: entry.snippet,
+        })
+      }
+      if (out.length >= 8) break
+    }
+  }
+  return out
+}
 
 function findHandlers(src: string): { handlers: HandlerRef[]; tableLine: number | null } {
   const handlers = new Map<number, HandlerRef>()
@@ -307,6 +388,12 @@ function findHandlers(src: string): { handlers: HandlerRef[]; tableLine: number 
       name: `handler[${opcode}]`,
       snippet: snippet(src, match.index ?? 0, 70),
     })
+  }
+
+  if (handlers.size < 8) {
+    for (const ref of functionTableHandlers(src)) {
+      if (!handlers.has(ref.opcode)) handlers.set(ref.opcode, ref)
+    }
   }
 
   const tableMatch = /\b(?:local\s+)?([A-Za-z_]\w*)\s*=\s*\{/.exec(src)
@@ -354,7 +441,15 @@ export function analyzeStructure(file: string, src: string, deobf?: DeobfResult)
   const lines = src.split('\n').length
 
   const pools = [...numericPools(src), ...functionPools(src)].sort((a, b) => b.entries - a.entries)
-  const dispatch = findDispatch(src)
+  const stateMachine = findStateMachine(src)
+  const dispatch = findDispatch(src) || (stateMachine
+    ? {
+        line: stateMachine.line,
+        kind: 'state-machine' as const,
+        comparisons: stateMachine.count,
+        snippet: snippet(src, 0, 110),
+      }
+    : null)
   const { handlers, tableLine } = findHandlers(src)
 
   const numeric = pools.filter((p) => p.kind === 'numeric')
@@ -411,8 +506,13 @@ export function analyzeStructure(file: string, src: string, deobf?: DeobfResult)
   }
   if (dispatch) {
     confidence += 25
-    reasons.push(`${dispatch.kind} dispatch with ${dispatch.comparisons} opcode comparisons at line ${dispatch.line}`)
+    reasons.push(
+      dispatch.kind === 'state-machine'
+        ? `flattened state machine: ${stateMachine?.count ?? dispatch.comparisons} states on ${stateMachine?.variable} at line ${dispatch.line}`
+        : `${dispatch.kind} dispatch with ${dispatch.comparisons} opcode comparisons at line ${dispatch.line}`,
+    )
   }
+  if (stateMachine && stateMachine.count >= 16) confidence += 10
   if (handlers.length >= 8) {
     confidence += 20
     reasons.push(`${handlers.length} opcode handlers visible`)
@@ -452,6 +552,7 @@ export function analyzeStructure(file: string, src: string, deobf?: DeobfResult)
   const feasibility = Math.round(
     (opcodeTable ? 30 : 0) +
       (dispatch ? 25 : 0) +
+      (stateMachine && stateMachine.count >= 16 ? 10 : 0) +
       Math.min(20, handlers.length) +
       Math.min(15, Math.round(stringScore / 7)) +
       (deobf?.changed ? 10 : 0),
@@ -481,6 +582,9 @@ export function analyzeStructure(file: string, src: string, deobf?: DeobfResult)
       pools: pools.slice(0, 6),
       opcodeTable,
       handlers,
+      states: stateMachine
+        ? { variable: stateMachine.variable, count: stateMachine.count, values: stateMachine.values.slice(0, 64) }
+        : null,
       handlerCoverage,
       feasibility: Math.min(100, feasibility),
       reasons,

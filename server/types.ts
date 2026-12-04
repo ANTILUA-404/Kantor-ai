@@ -28,7 +28,7 @@ export interface Worklog {
   id: string
   agentId: string
   at: number
-  kind: 'scan' | 'brief' | 'publish' | 'research' | 'engine'
+  kind: 'scan' | 'brief' | 'publish' | 'research' | 'engine' | 'qa'
   title: string
   summary: string
   files: string[]
@@ -150,6 +150,7 @@ export interface EngineProposal {
   body: string
   metrics: EngineMetrics
   contentHash?: string
+  qa?: import('./qa.ts').QaReview
   reason?: string
   attempts?: number
   prUrl?: string

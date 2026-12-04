@@ -61,6 +61,17 @@ export const AGENTS: AgentDef[] = [
     duties: ['Corpus benchmarking', 'Family classification (LOO)', 'Strategy experiments'],
   },
   {
+    id: 'warden',
+    codename: 'WARDEN',
+    role: 'QA Reviewer',
+    skill: 'no-slop',
+    color: '#fb7185',
+    accent: '#9f1239',
+    station: { x: 0, z: -7.4, rot: 0 },
+    bio: 'Independent gate for engine patches. Re-derives the diff, checks for secrets, compiles the CLI and runs the tests before GHOST is allowed to publish.',
+    duties: ['Patch review', 'Secret + additive-diff audit', 'Compile / test gate'],
+  },
+  {
     id: 'ghost',
     codename: 'GHOST',
     role: 'Release Engineer',

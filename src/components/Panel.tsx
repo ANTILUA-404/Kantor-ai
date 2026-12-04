@@ -13,6 +13,7 @@ const KIND_LABEL: Record<Worklog['kind'], string> = {
   publish: 'PUSH',
   research: 'LAB',
   engine: 'ENGINE',
+  qa: 'QA',
 }
 
 function BossTab({
@@ -359,6 +360,12 @@ function EngineTab({ state }: { state: PublicState }) {
               </a>
             ) : (
               <span>{proposal.reason || ''}</span>
+            )}
+            {proposal.qa && (
+              <span className={`qa-verdict ${proposal.qa.approved ? 'ok' : 'bad'}`}>
+                QA {proposal.qa.approved ? 'APPROVED' : 'BLOCKED'} ·{' '}
+                {proposal.qa.checks.filter((c) => c.ok).length}/{proposal.qa.checks.length}
+              </span>
             )}
           </div>
         ) : (

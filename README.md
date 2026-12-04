@@ -86,6 +86,7 @@ apakah sebuah VM family bisa dibongkar:
 | Dispatch | `while true` / `repeat` / goto loop + jumlah perbandingan opcode |
 | Opcode table | pool numerik yang dipakai sebagai tabel opcode |
 | Handler map | `var == N` yang konsisten (≥6 opcode per variabel) dan `[N] = function` |
+| State machine | script flattened: jumlah state + variabel dispatch (`if Cz == N`) |
 | Feasibility | skor 0–100: tabel + dispatch + handler + string + rebuild |
 | Verify | block-balance check pada output rebuild, bukan klaim "recovered" |
 
@@ -154,6 +155,33 @@ Shell-nya sekarang satu sistem, bukan HUD menempel di demo 3D:
 Design token ada di `src/design.css` (dimuat setelah `styles.css`), jadi warna,
 tipografi, dan spacing konsisten di seluruh produk.
 
+## State tahan redeploy (tanpa volume)
+
+Container Railway kehilangan `data/` tiap deploy. Sekarang kantor mem-mirror
+snapshot ringkas ke repo-nya sendiri:
+
+- `state/snapshot.json` di `ANTILUA-404/Kantor-ai` (coverage, patterns, research,
+  IR, stats) — ditulis maksimal tiap 15 menit dan saat SIGTERM.
+- Saat boot, kalau state lokal kosong, snapshot di-restore otomatis.
+- Hasil uji: instance dengan `DATA_DIR` baru langsung punya **759 file coverage,
+  4.496 pattern, 3.337 cycle** tanpa volume.
+
+## QA gate (WARDEN)
+
+Tidak ada patch yang boleh naik sebelum WARDEN mereview ulang, bukan percaya
+metrik ECHO:
+
+| Check | Yang diuji |
+| --- | --- |
+| `secrets` | tidak ada token/private key di patch |
+| `additive` | tidak ada baris lama yang hilang |
+| `idempotent` | `--autolearn` dan helper tidak terduplikasi |
+| `tests` | `cli.py` compile + unit test lulus |
+| `scope` | patch tetap reviewable (< 1200 baris tambahan) |
+
+Patch bersih: **approved** (+0/−0, 5 check). Patch yang sengaja dirusak:
+**blocked** (`secrets`, `additive`, `idempotent`) — terbukti gate-nya nyala.
+
 ## Cache & housekeeping
 
 Kantor jalan 24/7, jadi `data/` nggak boleh numbuh tanpa batas:
@@ -193,6 +221,7 @@ Kantor jalan 24/7, jadi `data/` nggak boleh numbuh tanpa batas:
 | **ZERO** | Code Quality Gate | `no-slop` | Audit `.py/.ts/.js`: bare except, debug print, dead code |
 | **VEX** | Intel Rapporteur | `deobf` | Korelasi temuan, shift brief, coverage |
 | **ECHO** | Research Engineer | `deobf` | Benchmark korpus, latih classifier family, uji strategi baru |
+| **WARDEN** | QA Reviewer | `no-slop` | Review diff patch: secret, additive-only, idempotensi, compile + test |
 | **GHOST** | Release Engineer | `ops` | Commit report + artifact + `INDEX.md` ke GitHub |
 
 Tiap shift menghasilkan **laporan kerja** untuk bos: file yang disentuh,

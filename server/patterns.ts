@@ -77,6 +77,9 @@ function hintFor(deobf: DeobfResult | undefined, ir: IrReport, level: RecoveryLe
   const table = ir.vm.opcodeTable
   const handlers = ir.vm.handlers.length
 
+  if (ir.vm.states && handlers === 0) {
+    return `Flattened state machine: ${ir.vm.states.count} states on variable ${ir.vm.states.variable}${table ? `, ${table.entries}-entry constant pool at line ${table.line}` : ''}. Next engine step: reconstruct the CFG by following state assignments (var = N) and lift block by block; there is no handler array to map.`
+  }
   if (table && handlers > 0) {
     return `Opcode table at line ${table.line} (${table.entries} entries, ${table.min}..${table.max}) with ${handlers} handlers mapped (${ir.vm.handlerCoverage}% coverage). Next engine step: execute handler semantics for the mapped opcodes and lift the bytecode; this family cannot be solved by string decoding.`
   }

@@ -1050,3 +1050,14 @@ body {
 
 .pat-meta { color: var(--dim); }
 .pat-methods { color: #7f9cac; font-size: 7.5px; }
+
+.qa-verdict {
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 7.5px;
+  letter-spacing: 0.1em;
+  color: var(--dim);
+}
+
+.qa-verdict.ok { color: var(--lime); border-color: rgba(184, 242, 106, 0.4); }
+.qa-verdict.bad { color: var(--red); border-color: rgba(255, 107, 107, 0.4); }
