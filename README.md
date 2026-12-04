@@ -187,6 +187,23 @@ Shell-nya sekarang satu sistem, bukan HUD menempel di demo 3D:
 Design token ada di `src/design.css` (dimuat setelah `styles.css`), jadi warna,
 tipografi, dan spacing konsisten di seluruh produk.
 
+## Lab FORGE — eksperimen dengan verdict
+
+Karyawan ke-8 (`forge`) menjalankan eksperimen yang bisa difalsifikasi, bukan
+sekadar menulis ide:
+
+| Eksperimen | Metrik | Hasil |
+| --- | --- | --- |
+| Flattened state-machine coverage | file yang hanya bisa dipetakan via state | **win** · 6 file, 135 state |
+| Constant-pool XOR sweep | pool numerik yang decode jadi teks | flat · 0/2 pool |
+| Per-family decoder strategies | string tambahan dari XOR/ADD-SUB/reverse | flat · +0 |
+| Ground-truth fallback rate | fallback pada 4 pair | loss · 4/4 |
+
+Entri yang flat/gagal tetap disimpan di `state.lab` + laporan `research/`, supaya
+shift berikutnya tidak mengulang jalan buntu. Kemenangan pertama (state machine)
+langsung dijadikan modul engine `antilua/autolearn/vm.py` + 2 unit test, lalu
+masuk jalur WARDEN → GHOST.
+
 ## State tahan redeploy (tanpa volume)
 
 Container Railway kehilangan `data/` tiap deploy. Sekarang kantor mem-mirror

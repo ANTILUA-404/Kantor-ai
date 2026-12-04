@@ -180,6 +180,31 @@ export interface IrSummary {
   updatedAt: number | null
 }
 
+export interface LabResult {
+  metric: string
+  baseline: number
+  result: number
+  delta: number
+  verdict: 'win' | 'flat' | 'loss'
+  evidence: string[]
+}
+
+export interface LabEntry {
+  id: string
+  at: number
+  experimentId: string
+  title: string
+  hypothesis: string
+  result: LabResult
+  verdict: 'win' | 'flat' | 'loss'
+}
+
+export interface LabState {
+  entries: LabEntry[]
+  wins: number
+  updatedAt: number | null
+}
+
 export interface PatternFamily {
   family: string
   samples: number
@@ -206,6 +231,7 @@ export interface OfficeState {
   research: ResearchState
   ir: IrSummary
   patterns: PatternSummary
+  lab: LabState
   commits: CommitInfo[]
   activity: ActivityItem[]
   coverage: Coverage

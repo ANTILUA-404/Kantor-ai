@@ -18,6 +18,7 @@ import { chat } from './llm.ts'
 import { fileExists, fileMatches, listDir, openPullRequest, publishFiles, type RepoFile } from './github.ts'
 import { buildProposal, engineFiles, engineHash, verifyProposal } from './engine.ts'
 import { reviewProposal } from './qa.ts'
+import { EXPERIMENTS, notebookMarkdown } from './lab.ts'
 import { saveSnapshot } from './snapshot.ts'
 import { analyzeStructure, summariseIr, type IrReport } from './ir.ts'
 import { extractPattern, patternArtifacts, type PatternRecord } from './patterns.ts'
@@ -1033,7 +1034,14 @@ async function maybeProposeEngine(
 
   if (current && current.status === 'verified') return
   if (current && current.status === 'published' && current.contentHash === contentHash) return
-  if (current && current.status === 'rejected' && current.signature === signature) return
+  if (
+    current &&
+    current.status === 'rejected' &&
+    current.signature === signature &&
+    !/rate limit/i.test(current.reason || '')
+  ) {
+    return
+  }
   if (Date.now() - lastProposalAt < 5 * 60_000) return
 
   lastProposalAt = Date.now()
@@ -1107,6 +1115,7 @@ async function publishEngineProposal(def: AgentDef): Promise<boolean> {
     proposal.status = 'published'
     proposal.prUrl = result.url
     proposal.prNumber = result.number
+    if (result.branch) proposal.branch = result.branch
     log({
       agentId: def.id,
       kind: 'system',
@@ -1131,6 +1140,13 @@ async function publishEngineProposal(def: AgentDef): Promise<boolean> {
     return true
   }
 
+  if (/rate limit|\b403\b/i.test(result.message)) {
+    proposal.status = 'verified'
+    log({ agentId: def.id, kind: 'system', level: 'warn', text: 'engine PR deferred · GitHub rate limit, retrying after reset' })
+    persist()
+    return false
+  }
+
   proposal.attempts = (proposal.attempts || 0) + 1
   if (proposal.attempts >= 3) {
     proposal.status = 'rejected'
@@ -1144,6 +1160,92 @@ async function publishEngineProposal(def: AgentDef): Promise<boolean> {
   })
   persist(true)
   return false
+}
+
+/* --------------------------------------------------------------------- lab */
+
+async function runLab(def: AgentDef): Promise<void> {
+  const state = getState()
+  const recent = new Set(state.lab.entries.slice(0, 3).map((e) => e.experimentId))
+  const experiment = EXPERIMENTS.find((e) => !recent.has(e.id)) || EXPERIMENTS[0]
+
+  updateAgent(def.id, { state: 'working', task: `Experiment · ${experiment.title}`, detail: experiment.hypothesis })
+  log({ agentId: def.id, kind: 'system', level: 'info', text: `lab: ${experiment.title}` })
+
+  let result
+  try {
+    result = await experiment.run()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    updateAgent(def.id, { state: 'blocked', task: 'Experiment failed', detail: msg.slice(0, 200) })
+    log({ agentId: def.id, kind: 'error', level: 'error', text: `lab failed: ${msg.slice(0, 140)}` })
+    return
+  }
+
+  const at = Date.now()
+  const entry = {
+    id: `lab-${at.toString(36)}`,
+    at,
+    experimentId: experiment.id,
+    title: experiment.title,
+    hypothesis: experiment.hypothesis,
+    result,
+    verdict: result.verdict,
+  }
+
+  state.lab = {
+    entries: [entry, ...state.lab.entries].slice(0, 40),
+    wins: state.lab.wins + (result.verdict === 'win' ? 1 : 0),
+    updatedAt: at,
+  }
+
+  const report: Report = {
+    id: `lab-${new Date(at).toISOString().slice(0, 10).replace(/-/g, '')}-${at.toString(36).slice(-5)}`,
+    title: `FORGE · ${experiment.title} · ${result.verdict}`,
+    agentId: def.id,
+    at,
+    summary: `${result.metric}: ${result.baseline} → ${result.result} (${result.delta >= 0 ? '+' : ''}${result.delta}) · ${result.verdict}`,
+    markdown: notebookMarkdown(state.lab.entries.slice(0, 10)),
+    files: [],
+    findings: 0,
+    engine: 'fallback',
+    category: 'research',
+    decoded: 0,
+    artifacts: [],
+    published: false,
+  }
+  saveReport(report)
+
+  addWorklog({
+    agentId: def.id,
+    kind: 'research',
+    title: `LAB ${result.verdict.toUpperCase()} · ${experiment.title}`,
+    summary: report.summary,
+    files: [],
+    findings: 0,
+    decoded: 0,
+    payloads: 0,
+    artifacts: [],
+    tokens: 0,
+    model: 'local:lab',
+    durationMs: 0,
+    reportId: report.id,
+  })
+
+  updateAgent(def.id, {
+    state: 'idle',
+    task: `Experiment ${result.verdict} · ${result.metric}`,
+    detail: report.summary,
+    cycles: (state.agents[def.id]?.cycles || 0) + 1,
+    lastActionAt: at,
+  })
+  log({
+    agentId: def.id,
+    kind: 'system',
+    level: result.verdict === 'win' ? 'good' : 'info',
+    text: `lab ${result.verdict}: ${experiment.title} · ${result.metric} ${result.baseline}→${result.result}`,
+  })
+  persist(true)
 }
 
 /* ---------------------------------------------------------------------- QA */
@@ -1216,7 +1318,11 @@ async function runQa(def: AgentDef): Promise<void> {
 
 /* ----------------------------------------------------------------- publish */
 
+let lastAuditAt = 0
+let lastAudit = { checked: 0, missing: 0 }
+
 async function auditPublished(def: AgentDef): Promise<{ checked: number; missing: number }> {
+  if (Date.now() - lastAuditAt < 10 * 60_000) return lastAudit
   const state = getState()
   const remote = await listDir(CONFIG.github.reportsDir)
   const remoteNames = new Set(remote.map((f) => f.name))
@@ -1227,12 +1333,6 @@ async function auditPublished(def: AgentDef): Promise<{ checked: number; missing
     if (!file.name.endsWith('.md')) continue
     checked += 1
     if (file.size === 0) empty += 1
-  }
-
-  let unreadable = 0
-  for (const file of remote.filter((f) => f.name.endsWith('.md')).slice(0, 16)) {
-    const ok = await fileExists(`${CONFIG.github.reportsDir}/${file.name}`)
-    if (!ok) unreadable += 1
   }
 
   const live = state.reports.filter((r) => r.published && r.path).slice(0, 12)
@@ -1251,8 +1351,10 @@ async function auditPublished(def: AgentDef): Promise<{ checked: number; missing
     agentId: def.id,
     kind: 'system',
     level: empty || !indexOk ? 'warn' : 'info',
-    text: `remote audit · ${checked} file(s) · index ${indexOk ? 'ok' : 'missing'} · ${empty} empty · ${unreadable} unreadable`,
+    text: `remote audit · ${checked} file(s) · index ${indexOk ? 'ok' : 'missing'} · ${empty} empty`,
   })
+  lastAuditAt = Date.now()
+  lastAudit = { checked, missing }
   return { checked, missing }
 }
 
@@ -1435,6 +1537,7 @@ async function execute(def: AgentDef): Promise<{ ok: boolean; message: string }>
     log({ agentId: def.id, kind: 'system', level: 'info', text: `shift start · ${def.role}` })
     if (def.id === 'ghost') await runPublish(def)
     else if (def.id === 'warden') await runQa(def)
+    else if (def.id === 'forge') await runLab(def)
     else if (def.id === 'echo') await runResearch(def)
     else if (def.id === 'vex') await runSynthesis(def)
     else await runAnalysis(def)

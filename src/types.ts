@@ -111,6 +111,7 @@ export interface OfficeState {
   worklogs: Worklog[]
   ir: IrSummary
   patterns: PatternSummary
+  lab: LabState
   verification: VerificationSummary | null
   research: {
     enabled: string[]
@@ -222,6 +223,22 @@ export interface VerificationSummary {
     outputBytes: number
     referenceBytes: number
   }>
+}
+
+export interface LabEntry {
+  id: string
+  at: number
+  experimentId: string
+  title: string
+  hypothesis: string
+  result: { metric: string; baseline: number; result: number; delta: number; verdict: string; evidence: string[] }
+  verdict: 'win' | 'flat' | 'loss'
+}
+
+export interface LabState {
+  entries: LabEntry[]
+  wins: number
+  updatedAt: number | null
 }
 
 export interface PatternSummary {

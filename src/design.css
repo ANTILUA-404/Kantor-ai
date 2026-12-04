@@ -1103,4 +1103,38 @@ body {
 .gt-val { color: var(--amber); text-align: right; }
 .gt-sub { color: var(--dim); font-size: 7.5px; }
 
-.gt-card { order: -1; border-color: rgba(255, 200, 87, 0.25); }
+.gt-card { order: -2; border-color: rgba(255, 200, 87, 0.25); }
+.lab-card { order: -1; }
+
+.lab-list { display: flex; flex-direction: column; gap: 5px; }
+
+.lab-entry {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 7px 9px;
+  border-left: 2px solid var(--dim);
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.lab-entry.v-win { border-color: var(--lime); }
+.lab-entry.v-flat { border-color: var(--amber); }
+.lab-entry.v-loss { border-color: var(--red); }
+
+.lab-v {
+  font-family: var(--mono);
+  font-size: 6.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  padding: 2px 5px;
+  border: 1px solid currentColor;
+  color: var(--dim);
+}
+
+.lab-entry.v-win .lab-v { color: var(--lime); }
+.lab-entry.v-flat .lab-v { color: var(--amber); }
+.lab-entry.v-loss .lab-v { color: var(--red); }
+
+.lab-body { display: flex; flex-direction: column; gap: 2px; }
+.lab-title { font-size: 9.5px; color: #b7d1de; }
+.lab-metric { font-family: var(--mono); font-size: 7.5px; color: var(--dim); }

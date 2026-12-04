@@ -134,7 +134,14 @@ export async function openPullRequest(opts: {
     const ref = await request<{ object: { sha: string } }>('GET', `/git/ref/heads/${CONFIG.github.branch}`)
     const base = ref.object.sha
 
-    await request('POST', '/git/refs', { ref: `refs/heads/${opts.branch}`, sha: base })
+    let branch = opts.branch
+    try {
+      await request('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: base })
+    } catch {
+      // The old branch may still exist after a merge; never reuse it.
+      branch = `${opts.branch}-${Date.now().toString(36).slice(-4)}`
+      await request('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha: base })
+    }
 
     const tree: Array<{ path: string; mode: string; type: string; sha: string }> = []
     for (const file of opts.files) {
@@ -151,11 +158,11 @@ export async function openPullRequest(opts: {
       tree: newTree.sha,
       parents: [base],
     })
-    await request('PATCH', `/git/refs/heads/${opts.branch}`, { sha: commit.sha, force: true })
+    await request('PATCH', `/git/refs/heads/${branch}`, { sha: commit.sha, force: true })
 
     const pr = await request<{ html_url: string; number: number }>('POST', '/pulls', {
       title: opts.title,
-      head: opts.branch,
+      head: branch,
       base: CONFIG.github.branch,
       body: opts.body,
     })
@@ -164,7 +171,7 @@ export async function openPullRequest(opts: {
       ok: true,
       url: pr.html_url,
       number: pr.number,
-      branch: opts.branch,
+      branch,
       message: `opened PR #${pr.number}`,
     }
   } catch (err) {

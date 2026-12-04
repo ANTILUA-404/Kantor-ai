@@ -34,6 +34,7 @@ export function initialState(): OfficeState {
     worklogs: [],
     ir: { files: 0, vmFiles: 0, opcodeTables: 0, handlers: 0, verified: 0, avgFeasibility: 0, families: [], updatedAt: null },
     patterns: { total: 0, families: [], updatedAt: null },
+    lab: { entries: [], wins: 0, updatedAt: null },
     research: { enabled: [], corpus: '', lastBenchmark: null, lastClassifier: null, lastRecovery: null, proposal: null, trials: [], model: null, notes: [] },
     commits: [],
     activity: [
@@ -86,6 +87,7 @@ export function loadState() {
       state.research = { ...initialState().research, ...(parsed.research || {}) }
       state.ir = { ...initialState().ir, ...(parsed.ir || {}) }
       state.patterns = { ...initialState().patterns, ...(parsed.patterns || {}) }
+      state.lab = { ...initialState().lab, ...(parsed.lab || {}) }
       state.commits = Array.isArray(parsed.commits) ? parsed.commits.slice(0, 60) : []
       state.activity = Array.isArray(parsed.activity) ? parsed.activity.slice(0, 250) : []
       state.coverage.analyzed = Array.isArray(parsed.coverage?.analyzed) ? parsed.coverage.analyzed : []

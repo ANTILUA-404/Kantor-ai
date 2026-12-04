@@ -72,6 +72,17 @@ export const AGENTS: AgentDef[] = [
     duties: ['Patch review', 'Secret + additive-diff audit', 'Compile / test gate'],
   },
   {
+    id: 'forge',
+    codename: 'FORGE',
+    role: 'Development Engineer',
+    skill: 'deobf',
+    color: '#f59e0b',
+    accent: '#92400e',
+    station: { x: 0, z: -7.4, rot: 0 },
+    bio: 'Runs engine experiments with a measured verdict: proposes a decoder change, benchmarks it, keeps the winners and writes the dead ends into the lab notebook.',
+    duties: ['Decoder experiments', 'A/B benchmarks', 'Lab notebook'],
+  },
+  {
     id: 'ghost',
     codename: 'GHOST',
     role: 'Release Engineer',

@@ -339,6 +339,32 @@ function EngineTab({ state }: { state: PublicState }) {
         </p>
       </div>
 
+      <div className="engine-card lab-card">
+        <h4>LAB NOTEBOOK · FORGE</h4>
+        {(state.lab?.entries || []).length ? (
+          <div className="lab-list">
+            {state.lab.entries.slice(0, 6).map((e) => (
+              <div key={e.id} className={`lab-entry v-${e.verdict}`}>
+                <span className="lab-v">{e.verdict}</span>
+                <div className="lab-body">
+                  <span className="lab-title">{e.title}</span>
+                  <span className="lab-metric">
+                    {e.result.metric}: {e.result.baseline} → {e.result.result} ({e.result.delta >= 0 ? '+' : ''}
+                    {e.result.delta})
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="engine-note">FORGE belum menjalankan eksperimen. Jalankan shift FORGE untuk mengisi notebook.</p>
+        )}
+        <p className="engine-note">
+          Tiap entri punya hipotesis, delta terukur, dan verdict. Yang flat/gagal tetap disimpan supaya tidak diulang.
+          {state.lab?.wins ? ` ${state.lab.wins} eksperimen menang.` : ''}
+        </p>
+      </div>
+
       <div className="engine-card gt-card">
         <h4>GROUND TRUTH · 1:1 AGAINST KNOWN SOURCE</h4>
         {state.verification ? (
