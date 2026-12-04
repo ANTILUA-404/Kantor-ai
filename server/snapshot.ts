@@ -13,6 +13,9 @@ import type { OfficeState } from './types.ts'
 
 const OFFICE_REPO = process.env.OFFICE_REPO || 'ANTILUA-404/Kantor-ai'
 const SNAPSHOT_PATH = 'state/snapshot.json'
+// Never commit state to the deployed branch: every commit there triggers a
+// Railway redeploy. A dedicated branch keeps the ledger without the churn.
+const SNAPSHOT_BRANCH = process.env.SNAPSHOT_BRANCH || 'anticompany-state'
 const INTERVAL_MS = Number(process.env.SNAPSHOT_INTERVAL_MS || 15 * 60 * 1000)
 
 let lastSaveAt = 0
@@ -61,9 +64,27 @@ export function buildSnapshot(state: OfficeState): Snapshot {
   }
 }
 
+async function ensureBranch(): Promise<boolean> {
+  try {
+    const check = await fetch(api(`/git/ref/heads/${SNAPSHOT_BRANCH}`), { headers: headers() })
+    if (check.ok) return true
+    const main = await fetch(api('/git/ref/heads/main'), { headers: headers() })
+    if (!main.ok) return false
+    const sha = ((await main.json()) as { object: { sha: string } }).object.sha
+    const created = await fetch(api('/git/refs'), {
+      method: 'POST',
+      headers: headers(),
+      body: JSON.stringify({ ref: `refs/heads/${SNAPSHOT_BRANCH}`, sha }),
+    })
+    return created.ok || created.status === 422
+  } catch {
+    return false
+  }
+}
+
 async function fetchRemote(): Promise<Snapshot | null> {
   try {
-    const res = await fetch(api(`/contents/${SNAPSHOT_PATH}`), {
+    const res = await fetch(api(`/contents/${SNAPSHOT_PATH}?ref=${SNAPSHOT_BRANCH}`), {
       headers: { ...headers(), Accept: 'application/vnd.github.raw' },
     })
     if (!res.ok) return null
@@ -119,7 +140,7 @@ function mergeSnapshots(remote: Snapshot | null, local: Snapshot): Snapshot {
 
 async function remoteSha(): Promise<string | null> {
   try {
-    const res = await fetch(api(`/contents/${SNAPSHOT_PATH}`), { headers: headers() })
+    const res = await fetch(api(`/contents/${SNAPSHOT_PATH}?ref=${SNAPSHOT_BRANCH}`), { headers: headers() })
     if (!res.ok) return null
     const json = (await res.json()) as { sha?: string }
     return json.sha || null
@@ -136,6 +157,7 @@ export async function saveSnapshot(force = false): Promise<boolean> {
     const state = getState()
     const snapshot = mergeSnapshots(await fetchRemote(), buildSnapshot(state))
     const body = JSON.stringify(snapshot)
+    await ensureBranch()
     const sha = await remoteSha()
     const res = await fetch(api(`/contents/${SNAPSHOT_PATH}`), {
       method: 'PUT',
@@ -143,6 +165,7 @@ export async function saveSnapshot(force = false): Promise<boolean> {
       body: JSON.stringify({
         message: `state: snapshot · ${snapshot.coverage.analyzed.length} files · ${snapshot.patterns.total} patterns · ${snapshot.stats.cycles} cycles`,
         content: Buffer.from(body, 'utf8').toString('base64'),
+        branch: SNAPSHOT_BRANCH,
         ...(sha ? { sha } : {}),
       }),
     })
