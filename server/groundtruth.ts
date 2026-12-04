@@ -16,8 +16,15 @@ export interface Pair {
   reference: string
 }
 
+export interface FallbackInfo {
+  fallback: boolean
+  reason: string
+}
+
 export interface Comparison {
   exact: boolean
+  fallback: boolean
+  fallbackReason: string
   score: number
   tokenF1: number
   lineCoverage: number
@@ -88,7 +95,21 @@ function overlap(a: Map<string, number>, b: Map<string, number>): number {
   return hits
 }
 
-/** Compare a candidate recovery against the known deobfuscated source. */
+/** Detect a behaviour-trace fallback: the engine could not lift the VM. */
+export function detectFallback(candidate: string): FallbackInfo {
+  const head = candidate.slice(0, 2400)
+  if (/NOT the original source/i.test(head) || /runtime behaviour trace/i.test(head)) {
+    const reason = /reason:\s*([^\n]+)/i.exec(head)?.[1]?.trim()
+    return { fallback: true, reason: reason || 'runtime behaviour trace' }
+  }
+  if (/incomplete lift/i.test(head)) return { fallback: true, reason: 'incomplete lift' }
+  if (/Recovered from runtime-intercepted/i.test(head)) {
+    return { fallback: true, reason: 'runtime-intercepted loadstring chunk (not lifted source)' }
+  }
+  if (/^\s*1:1,2:2/m.test(head)) return { fallback: true, reason: 'trace coordinates emitted as source' }
+  return { fallback: false, reason: '' }
+}
+
 export function compare(reference: string, candidate: string): Comparison {
   const refTokens = tokenize(reference)
   const candTokens = tokenize(candidate)
@@ -129,8 +150,14 @@ export function compare(reference: string, candidate: string): Comparison {
     (tokenF1 * 0.55 + lineCoverage * 0.3 + lengthRatio * 0.15) * 100,
   )
 
+  const fb = detectFallback(candidate)
+  const traceOnly = lengthRatio < 5
+  const fallback = fb.fallback || traceOnly
+
   return {
     exact,
+    fallback,
+    fallbackReason: fb.reason || (traceOnly ? 'trace-only output (under 5% of reference)' : ''),
     score,
     tokenF1: Math.round(tokenF1 * 1000) / 10,
     lineCoverage: Math.round(lineCoverage * 1000) / 10,

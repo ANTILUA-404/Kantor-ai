@@ -1,5 +1,5 @@
 {
-  "at": 1796349132041,
+  "at": 1796351239578,
   "root": "D:/LURAPH_ANALYZE/pairs/Luraph_Obfuscated_&_Deobfuscated",
   "results": [
     {
@@ -16,7 +16,9 @@
       "linePrecision": 0,
       "lengthRatio": 0.4,
       "referenceTokens": 22883,
-      "candidateTokens": 94
+      "candidateTokens": 94,
+      "fallback": true,
+      "fallbackReason": "runtime-intercepted loadstring chunk (not lifted source)"
     },
     {
       "pair": "Luraph_v14.7/Sample_2.luau",
@@ -32,7 +34,9 @@
       "linePrecision": 0,
       "lengthRatio": 20.2,
       "referenceTokens": 471,
-      "candidateTokens": 95
+      "candidateTokens": 95,
+      "fallback": true,
+      "fallbackReason": "runtime-intercepted loadstring chunk (not lifted source)"
     },
     {
       "pair": "Luraph_v14.8/Sample_1.luau",
@@ -48,7 +52,9 @@
       "linePrecision": 9.5,
       "lengthRatio": 26.6,
       "referenceTokens": 474,
-      "candidateTokens": 126
+      "candidateTokens": 126,
+      "fallback": true,
+      "fallbackReason": "trace-only output (under 5% of reference)"
     },
     {
       "pair": "Luraph_v14.8/Sample_2.luau",
@@ -64,7 +70,9 @@
       "linePrecision": 19,
       "lengthRatio": 0.2,
       "referenceTokens": 72702,
-      "candidateTokens": 128
+      "candidateTokens": 128,
+      "fallback": true,
+      "fallbackReason": "trace-only output (under 5% of reference)"
     }
   ]
 }

@@ -19,6 +19,8 @@ export interface VerificationPair {
   linePrecision: number
   lengthRatio: number
   exact: boolean
+  fallback?: boolean
+  fallbackReason?: string
   outputBytes: number
   referenceBytes: number
 }
@@ -29,6 +31,7 @@ export interface VerificationSummary {
   pairs: number
   avgScore: number
   exact: number
+  fallbacks: number
   results: VerificationPair[]
 }
 
@@ -45,6 +48,7 @@ export function loadVerification(): VerificationSummary | null {
       pairs: results.length,
       avgScore: Math.round(results.reduce((n, r) => n + r.score, 0) / results.length),
       exact: results.filter((r) => r.exact).length,
+      fallbacks: results.filter((r) => r.fallback).length,
       results,
     }
   } catch {

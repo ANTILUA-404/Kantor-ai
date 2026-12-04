@@ -346,7 +346,8 @@ function EngineTab({ state }: { state: PublicState }) {
             <div className="gt-head">
               <span className="gt-score">{state.verification.avgScore}<em>/100</em></span>
               <span className="gt-meta">
-                {state.verification.pairs} pair diuji · exact {state.verification.exact}/{state.verification.pairs}
+                {state.verification.pairs} pair diuji · exact {state.verification.exact}/{state.verification.pairs} ·{' '}
+                trace fallback {state.verification.fallbacks}/{state.verification.pairs}
               </span>
               <span className="gt-src">{state.verification.source}</span>
             </div>

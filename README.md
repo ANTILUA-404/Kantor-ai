@@ -155,17 +155,23 @@ obfuscated, lalu membandingkan hasilnya dengan source asli:
 
 Baseline pada 4 pasangan Luraph v14.7/v14.8:
 
-| Pair | Skor | Token F1 | Line cov |
-| --- | ---: | ---: | ---: |
-| v14.7 Sample_1 | 0 | 0.5% | 0% |
-| v14.7 Sample_2 | 10 | 12.4% | 0% |
-| v14.8 Sample_1 | 20 | 27.3% | 3.9% |
-| v14.8 Sample_2 | 0 | 0.3% | 0.1% |
-| **Rata-rata** | **8/100** | — | — |
+| Pair | Skor | Token F1 | Line cov | Sumber output |
+| --- | ---: | ---: | ---: | --- |
+| v14.7 Sample_1 | 0 | 0.5% | 0% | trace (intersepsi `loadstring`) |
+| v14.7 Sample_2 | 10 | 12.4% | 0% | trace (intersepsi `loadstring`) |
+| v14.8 Sample_1 | 20 | 27.3% | 3.9% | trace-only (<5% panjang referensi) |
+| v14.8 Sample_2 | 0 | 0.3% | 0.1% | trace-only (<5% panjang referensi) |
+| **Rata-rata** | **8/100** | — | — | **4/4 fallback** |
 
-Angka ini jujur: engine saat ini mengembalikan chunk hasil intersepsi runtime,
-bukan source asli. Baseline ini yang harus dinaikkan, dan sekarang bisa diukur
-setiap kali engine berubah (`verification/luraph-pairs.json`).
+Diagnosisnya bukan "skor jelek karena comparator", tapi **engine belum
+menghasilkan source**: keempat run berakhir di behaviour trace. `luraphos`
+bahkan menulis eksplisit `devirtualization produced no output` pada sample yang
+sama. Verifier sekarang menandai `fallback: true` + alasannya, jadi gap-nya
+bisa dilacak: selama fallback masih 4/4, targetnya adalah membuat lift berhasil,
+bukan menaikkan token F1.
+
+Baseline tersimpan di `verification/luraph-pairs.json` dan ditampilkan di tab
+ENGINE (skor, pair, exact, fallback).
 
 ## Tampilan
 

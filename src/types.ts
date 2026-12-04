@@ -206,6 +206,7 @@ export interface VerificationSummary {
   pairs: number
   avgScore: number
   exact: number
+  fallbacks: number
   results: Array<{
     pair: string
     engine: string
@@ -216,6 +217,8 @@ export interface VerificationSummary {
     lineCoverage: number
     lengthRatio: number
     exact: boolean
+    fallback?: boolean
+    fallbackReason?: string
     outputBytes: number
     referenceBytes: number
   }>
