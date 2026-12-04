@@ -323,7 +323,7 @@ function EngineTab({ state }: { state: PublicState }) {
                 <span className="pat-name">{f.family}</span>
                 <span className={`pat-level lv-${f.best}`}>{f.best}</span>
                 <span className="pat-meta">
-                  {f.recovered}/{f.samples} recovered · score {f.score}
+                  hits {f.recovered} / runs {f.samples} · score {f.score}
                 </span>
                 <span className="pat-methods">{f.methods.slice(0, 3).join(' · ') || '—'}</span>
               </div>
@@ -336,6 +336,44 @@ function EngineTab({ state }: { state: PublicState }) {
           Tiap record berisi metode decode, lokasi opcode table, jumlah handler, dan satu langkah konkret
           untuk engine. Dipublikasikan sebagai <code>patterns/&lt;family&gt;/*.json</code> +{' '}
           <code>patterns/INDEX.md</code>.
+        </p>
+      </div>
+
+      <div className="engine-card gt-card">
+        <h4>GROUND TRUTH · 1:1 AGAINST KNOWN SOURCE</h4>
+        {state.verification ? (
+          <>
+            <div className="gt-head">
+              <span className="gt-score">{state.verification.avgScore}<em>/100</em></span>
+              <span className="gt-meta">
+                {state.verification.pairs} pair diuji · exact {state.verification.exact}/{state.verification.pairs}
+              </span>
+              <span className="gt-src">{state.verification.source}</span>
+            </div>
+            <div className="gt-rows">
+              {state.verification.results.slice(0, 6).map((r) => (
+                <div key={r.pair} className="gt-row">
+                  <span className="gt-name">{r.pair.replace(/^Luraph_/, '')}</span>
+                  <span className="gt-bar">
+                    <i style={{ width: `${Math.max(2, r.score)}%` }} />
+                  </span>
+                  <span className="gt-val">{r.score}</span>
+                  <span className="gt-sub">
+                    token {r.tokenF1}% · line {r.lineCoverage}%
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p className="engine-note">
+            Belum ada baseline. Jalankan <code>npm run verify:pairs</code> dengan folder pasangan
+            obfuscated/deobfuscated.
+          </p>
+        )}
+        <p className="engine-note">
+          Skor = token F1 (55%) + line coverage (30%) + rasio panjang (15%). Ini pengukuran nyata terhadap source
+          asli, bukan klaim. Baseline rendah = jarak yang harus ditutup engine.
         </p>
       </div>
 

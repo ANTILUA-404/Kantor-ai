@@ -1,0 +1,70 @@
+{
+  "at": 1796349132041,
+  "root": "D:/LURAPH_ANALYZE/pairs/Luraph_Obfuscated_&_Deobfuscated",
+  "results": [
+    {
+      "pair": "Luraph_v14.7/Sample_1.luau",
+      "engine": "14.7",
+      "rc": 0,
+      "seconds": 14,
+      "outputBytes": 2636,
+      "referenceBytes": 109591,
+      "exact": false,
+      "score": 0,
+      "tokenF1": 0.5,
+      "lineCoverage": 0,
+      "linePrecision": 0,
+      "lengthRatio": 0.4,
+      "referenceTokens": 22883,
+      "candidateTokens": 94
+    },
+    {
+      "pair": "Luraph_v14.7/Sample_2.luau",
+      "engine": "14.7",
+      "rc": 0,
+      "seconds": 8,
+      "outputBytes": 2639,
+      "referenceBytes": 2307,
+      "exact": false,
+      "score": 10,
+      "tokenF1": 12.4,
+      "lineCoverage": 0,
+      "linePrecision": 0,
+      "lengthRatio": 20.2,
+      "referenceTokens": 471,
+      "candidateTokens": 95
+    },
+    {
+      "pair": "Luraph_v14.8/Sample_1.luau",
+      "engine": "14.8",
+      "rc": 0,
+      "seconds": 46,
+      "outputBytes": 680,
+      "referenceBytes": 2320,
+      "exact": false,
+      "score": 20,
+      "tokenF1": 27.3,
+      "lineCoverage": 3.9,
+      "linePrecision": 9.5,
+      "lengthRatio": 26.6,
+      "referenceTokens": 474,
+      "candidateTokens": 126
+    },
+    {
+      "pair": "Luraph_v14.8/Sample_2.luau",
+      "engine": "14.8",
+      "rc": 0,
+      "seconds": 346,
+      "outputBytes": 676,
+      "referenceBytes": 326432,
+      "exact": false,
+      "score": 0,
+      "tokenF1": 0.3,
+      "lineCoverage": 0.1,
+      "linePrecision": 19,
+      "lengthRatio": 0.2,
+      "referenceTokens": 72702,
+      "candidateTokens": 128
+    }
+  ]
+}

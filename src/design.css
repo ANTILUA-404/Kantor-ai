@@ -1061,3 +1061,46 @@ body {
 
 .qa-verdict.ok { color: var(--lime); border-color: rgba(184, 242, 106, 0.4); }
 .qa-verdict.bad { color: var(--red); border-color: rgba(255, 107, 107, 0.4); }
+
+.gt-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.gt-score {
+  font-family: var(--mono);
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--amber);
+  line-height: 1;
+}
+
+.gt-score em {
+  font-style: normal;
+  font-size: 10px;
+  color: var(--dim);
+}
+
+.gt-meta { font-family: var(--mono); font-size: 8px; color: var(--muted); }
+.gt-src { margin-left: auto; font-family: var(--mono); font-size: 7.5px; color: var(--dim); }
+
+.gt-rows { display: flex; flex-direction: column; gap: 4px; }
+
+.gt-row {
+  display: grid;
+  grid-template-columns: 150px 1fr 34px 150px;
+  gap: 10px;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: 8px;
+}
+
+.gt-name { color: var(--muted); }
+.gt-bar { height: 4px; border-radius: 2px; background: rgba(126, 178, 204, 0.12); overflow: hidden; }
+.gt-bar i { display: block; height: 100%; background: linear-gradient(90deg, rgba(255, 200, 87, 0.5), var(--amber)); }
+.gt-val { color: var(--amber); text-align: right; }
+.gt-sub { color: var(--dim); font-size: 7.5px; }
+
+.gt-card { order: -1; border-color: rgba(255, 200, 87, 0.25); }

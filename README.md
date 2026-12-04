@@ -141,6 +141,32 @@ memaksa semua agent idle langsung jalan.
 GHOST tetap bekerja saat jendela publish belum buka: dia mengaudit file report di
 repo remote (jumlah file, INDEX, file kosong, file tak terbaca) dan mencatatnya.
 
+## Verifikasi 1:1 (ground truth)
+
+Kalau ada pasangan **obfuscated + source asli**, klaim recovery bisa diukur, bukan
+ditebak. `npm run verify:pairs <folder> <n>` menjalankan engine pada file
+obfuscated, lalu membandingkan hasilnya dengan source asli:
+
+| Metrik | Bobot |
+| --- | ---: |
+| Token F1 (multiset token Luau) | 55% |
+| Line coverage (baris referensi yang muncul di hasil) | 30% |
+| Rasio panjang token | 15% |
+
+Baseline pada 4 pasangan Luraph v14.7/v14.8:
+
+| Pair | Skor | Token F1 | Line cov |
+| --- | ---: | ---: | ---: |
+| v14.7 Sample_1 | 0 | 0.5% | 0% |
+| v14.7 Sample_2 | 10 | 12.4% | 0% |
+| v14.8 Sample_1 | 20 | 27.3% | 3.9% |
+| v14.8 Sample_2 | 0 | 0.3% | 0.1% |
+| **Rata-rata** | **8/100** | — | — |
+
+Angka ini jujur: engine saat ini mengembalikan chunk hasil intersepsi runtime,
+bukan source asli. Baseline ini yang harus dinaikkan, dan sekarang bisa diukur
+setiap kali engine berubah (`verification/luraph-pairs.json`).
+
 ## Tampilan
 
 Shell-nya sekarang satu sistem, bukan HUD menempel di demo 3D:

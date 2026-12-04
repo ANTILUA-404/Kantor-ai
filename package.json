@@ -17,7 +17,8 @@
     "bench": "tsx scripts/bench.ts",
     "test:deobf": "tsx scripts/test-deobf.ts",
     "refmap": "tsx scripts/refmap.ts",
-    "test:engine": "tsx scripts/test-engine.ts"
+    "test:engine": "tsx scripts/test-engine.ts",
+    "verify:pairs": "tsx scripts/verify-pairs.ts"
   },
   "dependencies": {
     "@react-three/fiber": "^9.1.2",

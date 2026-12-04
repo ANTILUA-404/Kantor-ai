@@ -10,6 +10,7 @@ import { resetSource, getSource } from './source.ts'
 import { getProviders, invalidateModels, listModels } from './providers.ts'
 import { cleanData, getCacheStats } from './maintenance.ts'
 import { restoreSnapshot, saveSnapshot } from './snapshot.ts'
+import { loadVerification } from './verification.ts'
 
 loadState()
 
@@ -27,7 +28,7 @@ app.get('/api/health', (_req, res) => {
 })
 
 app.get('/api/state', (_req, res) => {
-  res.json({ ...publicState(), cache: getCacheStats() })
+  res.json({ ...publicState(), cache: getCacheStats(), verification: loadVerification() })
 })
 
 app.get('/api/cache', (_req, res) => {
