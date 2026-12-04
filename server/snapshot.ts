@@ -61,6 +61,62 @@ export function buildSnapshot(state: OfficeState): Snapshot {
   }
 }
 
+async function fetchRemote(): Promise<Snapshot | null> {
+  try {
+    const res = await fetch(api(`/contents/${SNAPSHOT_PATH}`), {
+      headers: { ...headers(), Accept: 'application/vnd.github.raw' },
+    })
+    if (!res.ok) return null
+    const parsed = JSON.parse(await res.text()) as Snapshot
+    return parsed?.version === 1 ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+/** Never let a freshly deployed instance shrink the durable state. */
+function mergeSnapshots(remote: Snapshot | null, local: Snapshot): Snapshot {
+  if (!remote) return local
+  const families = new Map<string, Snapshot['patterns']['families'][number]>()
+  for (const f of [...(remote.patterns?.families || []), ...(local.patterns?.families || [])]) {
+    const current = families.get(f.family)
+    if (!current || f.score >= current.score) families.set(f.family, f)
+  }
+  const bestPatterns = (remote.patterns?.total || 0) >= (local.patterns?.total || 0) ? remote.patterns : local.patterns
+
+  return {
+    version: 1,
+    at: Date.now(),
+    engineVersion: local.engineVersion || remote.engineVersion,
+    coverage: {
+      analyzed: [...new Set([...(remote.coverage?.analyzed || []), ...(local.coverage?.analyzed || [])])].slice(-2000),
+      totalFiles: Math.max(remote.coverage?.totalFiles || 0, local.coverage?.totalFiles || 0),
+      lastScanned: { ...(remote.coverage?.lastScanned || {}), ...(local.coverage?.lastScanned || {}) },
+      lastSyncAt: Math.max(remote.coverage?.lastSyncAt || 0, local.coverage?.lastSyncAt || 0) || null,
+      source: local.coverage?.source && local.coverage.source !== 'none' ? local.coverage.source : remote.coverage?.source,
+    },
+    research: local.research?.lastBenchmark ? local.research : remote.research || local.research,
+    ir: {
+      files: Math.max(remote.ir?.files || 0, local.ir?.files || 0),
+      vmFiles: Math.max(remote.ir?.vmFiles || 0, local.ir?.vmFiles || 0),
+      opcodeTables: Math.max(remote.ir?.opcodeTables || 0, local.ir?.opcodeTables || 0),
+      handlers: Math.max(remote.ir?.handlers || 0, local.ir?.handlers || 0),
+      verified: Math.max(remote.ir?.verified || 0, local.ir?.verified || 0),
+      avgFeasibility: Math.max(remote.ir?.avgFeasibility || 0, local.ir?.avgFeasibility || 0),
+      families: [...new Set([...(remote.ir?.families || []), ...(local.ir?.families || [])])].slice(0, 12),
+      updatedAt: Math.max(remote.ir?.updatedAt || 0, local.ir?.updatedAt || 0) || null,
+    },
+    patterns: { ...bestPatterns, families: [...families.values()].sort((a, b) => b.score - a.score).slice(0, 24) },
+    stats: {
+      cycles: Math.max(remote.stats?.cycles || 0, local.stats?.cycles || 0),
+      scans: Math.max(remote.stats?.scans || 0, local.stats?.scans || 0),
+      published: Math.max(remote.stats?.published || 0, local.stats?.published || 0),
+      llmOk: Math.max(remote.stats?.llmOk || 0, local.stats?.llmOk || 0),
+      llmFail: Math.max(remote.stats?.llmFail || 0, local.stats?.llmFail || 0),
+    },
+  }
+}
+
 async function remoteSha(): Promise<string | null> {
   try {
     const res = await fetch(api(`/contents/${SNAPSHOT_PATH}`), { headers: headers() })
@@ -78,7 +134,7 @@ export async function saveSnapshot(force = false): Promise<boolean> {
   saving = true
   try {
     const state = getState()
-    const snapshot = buildSnapshot(state)
+    const snapshot = mergeSnapshots(await fetchRemote(), buildSnapshot(state))
     const body = JSON.stringify(snapshot)
     const sha = await remoteSha()
     const res = await fetch(api(`/contents/${SNAPSHOT_PATH}`), {
@@ -110,12 +166,8 @@ export async function restoreSnapshot(): Promise<boolean> {
   if (state.coverage.analyzed.length > 0) return false
 
   try {
-    const res = await fetch(api(`/contents/${SNAPSHOT_PATH}`), {
-      headers: { ...headers(), Accept: 'application/vnd.github.raw' },
-    })
-    if (!res.ok) return false
-    const snapshot = JSON.parse(await res.text()) as Snapshot
-    if (!snapshot || snapshot.version !== 1) return false
+    const snapshot = await fetchRemote()
+    if (!snapshot) return false
 
     state.coverage.analyzed = [...new Set([...(snapshot.coverage?.analyzed || []), ...state.coverage.analyzed])].slice(-2000)
     state.coverage.totalFiles = Math.max(state.coverage.totalFiles, snapshot.coverage?.totalFiles || 0)
